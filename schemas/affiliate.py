@@ -1,6 +1,6 @@
 # Pydantic Schemas for Affiliate Commerce API
 
-from pydantic import BaseModel, Field, EmailStr, validator
+from pydantic import BaseModel, Field, EmailStr, field_validator, model_validator, validator
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 from decimal import Decimal
@@ -168,9 +168,23 @@ class ProductCreate(BaseModel):
     name: str = Field(..., min_length=3, max_length=255)
     description: str = Field(..., min_length=10)
     category: str
-    price: Decimal = Field(..., gt=0, description="Product price")
+    call_to_order: bool = False
+    price: Optional[Decimal] = Field(None, gt=0, description="Required unless call_to_order")
     compare_at_price: Optional[Decimal] = Field(None, gt=0)
     currency: str = "KES"
+
+    @model_validator(mode="before")
+    @classmethod
+    def price_required_unless_call_to_order(cls, values):
+        if not isinstance(values, dict):
+            return values
+        if values.get("call_to_order"):
+            values["price"] = None
+            values["compare_at_price"] = None
+            return values
+        if not values.get("price"):
+            raise ValueError("price is required unless the product is call to order")
+        return values
 
     # Commission settings
     commission_type: CommissionType = CommissionType.PERCENTAGE
@@ -229,6 +243,7 @@ class ProductUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     category: Optional[str] = None
+    call_to_order: Optional[bool] = None
     price: Optional[Decimal] = Field(None, gt=0)
     compare_at_price: Optional[Decimal] = None
     commission_type: Optional[CommissionType] = None
@@ -262,7 +277,8 @@ class ProductResponse(BaseModel):
     slug: str
     description: str
     category: str
-    price: Decimal
+    call_to_order: bool = False
+    price: Optional[Decimal] = None
     compare_at_price: Optional[Decimal]
     currency: str
     commission_type: str
@@ -304,6 +320,16 @@ class ProductResponse(BaseModel):
     class Config:
         from_attributes = True
 
+    @field_validator("total_clicks", "total_orders", "active_affiliates_count", mode="before")
+    @classmethod
+    def zero_if_missing_count(cls, value):
+        return 0 if value is None else value
+
+    @field_validator("total_sales_amount", mode="before")
+    @classmethod
+    def zero_if_missing_sales(cls, value):
+        return Decimal("0") if value is None else value
+
     @classmethod
     def from_orm(cls, obj):
         # Populate convenience flag
@@ -325,7 +351,8 @@ class ProductListItem(BaseModel):
     name: str
     slug: str
     category: str
-    price: Decimal
+    call_to_order: bool = False
+    price: Optional[Decimal] = None
     compare_at_price: Optional[Decimal]
     currency: str
     commission_type: str
@@ -342,6 +369,7 @@ class ProductListItem(BaseModel):
     pending_approvals_count: int = 0
     brand_profile_id: Optional[str] = None
     brand_name: Optional[str] = None
+    brand_whatsapp_number: Optional[str] = None  # For "Inquire on WhatsApp" on unpriced items
     description: Optional[str] = None
 
     class Config:

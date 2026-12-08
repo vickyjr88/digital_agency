@@ -46,6 +46,15 @@ def generate_uuid():
     return str(uuid.uuid4())
 
 
+def reject_unpriced(product: Product) -> None:
+    """Call-to-order products have no public price. The customer confirms with the store."""
+    if getattr(product, "call_to_order", False) or product.price is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This product is call to order. Confirm the price with the store on WhatsApp or by phone."
+        )
+
+
 def generate_order_number() -> str:
     """Generate unique order number like DEX-2024-001234."""
     year = datetime.now().year
@@ -207,6 +216,7 @@ async def place_order(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Product not found or not available"
         )
+    reject_unpriced(product)
 
     # Get variant if specified
     variant = None
@@ -421,6 +431,7 @@ async def initialize_order_payment(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Product not found or not available"
         )
+    reject_unpriced(product)
 
     # Get variant if specified
     variant = None

@@ -1,7 +1,7 @@
 # Affiliate Commerce Database Models for Dexter Platform
 # Contact-based e-commerce where customers contact brands directly
 
-from sqlalchemy import Column, String, Integer, DateTime, ForeignKey, Text, JSON, Enum, Boolean, Float, Numeric, CheckConstraint
+from sqlalchemy import Column, String, Integer, DateTime, ForeignKey, Text, JSON, Enum, Boolean, Float, Numeric, CheckConstraint, UniqueConstraint
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -141,9 +141,11 @@ class Product(Base):
     category = Column(String(100), nullable=False)  # Fashion, Electronics, etc.
 
     # Pricing (for display - actual payment happens offline)
-    price = Column(Numeric(10, 2), nullable=False)
+    price = Column(Numeric(10, 2), nullable=True)  # Null when call_to_order
     compare_at_price = Column(Numeric(10, 2))  # Original price (for "was $220")
     currency = Column(String(3), default="KES")
+    # No public price. The shop shows "price on request" and a call / WhatsApp confirm.
+    call_to_order = Column(Boolean, nullable=False, default=False, server_default="false")
 
     # Commission Configuration
     commission_type = Column(
@@ -196,6 +198,12 @@ class Product(Base):
     # SEO & Discovery
     tags = Column(JSON)  # Array of tags
 
+    # Partner catalog identity. Null on products created in Dexter.
+    # A re-import updates the row with the same (external_source, external_id).
+    external_source = Column(String(40), nullable=True)
+    external_id = Column(String(120), nullable=True)
+    source_url = Column(String(500), nullable=True)
+
     # Status
     status = Column(
         Enum(ProductStatusDB, values_callable=lambda x: [e.value for e in x], name="productstatusdb"),
@@ -211,6 +219,10 @@ class Product(Base):
 
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("external_source", "external_id", name="uq_products_external_source_id"),
+    )
 
     # Relationships
     brand_profile = relationship("BrandProfile", back_populates="products")

@@ -216,6 +216,7 @@ async def list_products(
             name=p.name,
             slug=p.slug,
             category=p.category,
+            call_to_order=bool(p.call_to_order),
             price=p.price,
             compare_at_price=p.compare_at_price,
             currency=p.currency,
@@ -233,6 +234,7 @@ async def list_products(
             pending_approvals_count=0,
             brand_profile_id=p.brand_profile_id,
             brand_name=brand_name,
+            brand_whatsapp_number=p.brand_profile.whatsapp_number if p.brand_profile else None,
             description=p.description,
         ))
 
@@ -299,6 +301,7 @@ async def list_my_products(
             "name": product.name,
             "slug": product.slug,
             "category": product.category,
+            "call_to_order": bool(product.call_to_order),
             "price": product.price,
             "compare_at_price": product.compare_at_price,
             "currency": product.currency,
@@ -361,7 +364,8 @@ async def admin_get_all_products(
                 "name": p.name,
                 "slug": p.slug,
                 "category": p.category,
-                "price": float(p.price or 0),
+                "call_to_order": bool(p.call_to_order),
+                "price": float(p.price) if p.price is not None else None,
                 "currency": p.currency,
                 "status": p.status,
                 "is_digital": p.is_digital,
@@ -457,6 +461,9 @@ async def update_product(
 
     # Update fields
     update_data = product_data.dict(exclude_unset=True)
+    if update_data.get("call_to_order"):
+        update_data["price"] = None
+        update_data["compare_at_price"] = None
 
     # Update slug if name changed
     if 'name' in update_data:
@@ -602,7 +609,8 @@ async def get_storefront(
                 "name": p.name,
                 "slug": p.slug,
                 "category": p.category,
-                "price": float(p.price or 0),
+                "call_to_order": bool(p.call_to_order),
+                "price": float(p.price) if p.price is not None else None,
                 "compare_at_price": float(p.compare_at_price) if p.compare_at_price else None,
                 "currency": p.currency,
                 "thumbnail": sign_url(p.thumbnail) if p.thumbnail else None,
