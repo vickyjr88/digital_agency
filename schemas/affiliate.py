@@ -518,6 +518,8 @@ class OrderResponse(BaseModel):
     brand_notes: Optional[str]
     cancellation_reason: Optional[str]
     digital_download_count: int = 0
+    channel: Optional[str] = None
+    order_group: Optional[str] = None
     created_at: datetime
     contacted_at: Optional[datetime]
     fulfilled_at: Optional[datetime]

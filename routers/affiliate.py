@@ -490,6 +490,9 @@ async def get_influencer_storefront(
                 "call_to_order": bool(product.call_to_order),
                 "brand_whatsapp_number": product.brand_profile.whatsapp_number if product.brand_profile else None,
                 "currency": product.currency,
+                "is_digital": product.is_digital,
+                "brand_profile_id": product.brand_profile_id,
+                "brand_name": product.brand_profile.brand.name if product.brand_profile and product.brand_profile.brand else None,
                 "affiliate_code": link.affiliate_code,
                 "link_url": link.link_url
             })

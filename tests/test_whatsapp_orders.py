@@ -1,0 +1,115 @@
+from urllib.parse import unquote
+
+import pytest
+
+import database.affiliate_models as am
+from services.whatsapp_orders import normalise_phone
+
+CUSTOMER = {"customer_name": "Jane", "customer_phone": "0712 345 678", "delivery_area": "Westlands"}
+
+
+def checkout(env, *items):
+    return env.client.post("/api/orders/whatsapp", json={**CUSTOMER, "items": list(items)})
+
+
+def item(product_id, quantity=1, **extra):
+    return {"product_id": product_id, "quantity": quantity, **extra}
+
+
+@pytest.mark.parametrize("given", ["0712345678", "712345678", "254712345678", "+254 712 345 678"])
+def test_phone_forms(given):
+    assert normalise_phone(given) == "+254712345678"
+
+
+@pytest.mark.parametrize("given", ["", "12345", "abcdefghij"])
+def test_bad_phone(given):
+    with pytest.raises(ValueError):
+        normalise_phone(given)
+
+
+def test_cart_is_saved_and_written_out_per_store(env):
+    response = checkout(env, item("priced", 2), item("unpriced"), item("second"))
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert [s["brand_name"] for s in body["stores"]] == ["Store254", "Second Store"]
+    first = body["stores"][0]
+    assert first["whatsapp_url"].startswith("https://wa.me/254700000001?text=")
+    message = unquote(first["whatsapp_url"].split("text=")[1])
+    assert message == first["message"]
+    assert body["reference"] in message
+    assert "priced item x2 - KES 30,000" in message
+    assert "unpriced item x1 - price to be confirmed" in message
+    assert "Total: KES 30,000 plus the item(s) to be priced" in message
+    assert "Phone: +254712345678" in message
+
+    rows = env.db().query(am.Order).order_by(am.Order.order_number).all()
+    assert [(r.product_id, int(r.total_amount), r.channel) for r in rows] == [
+        ("priced", 30000, "whatsapp"), ("unpriced", 0, "whatsapp"), ("second", 500, "whatsapp")]
+    assert {r.order_group for r in rows} == {body["reference"]}
+    # Stock is not taken until the store completes the sale.
+    assert env.db().get(am.Product, "priced").stock_quantity == 5
+
+
+def test_nothing_is_saved_when_one_item_is_bad(env):
+    assert checkout(env, item("priced"), item("missing")).status_code == 404
+    assert checkout(env, item("ebook")).status_code == 400
+    assert checkout(env, item("priced", 9)).status_code == 400
+    assert env.db().query(am.Order).count() == 0
+
+
+def test_rate_limit(env):
+    codes = [checkout(env, item("second")).status_code for _ in range(11)]
+    assert codes == [201] * 10 + [429]
+
+
+def test_owner_sees_orders_of_every_store(env):
+    checkout(env, item("priced"), item("second"))
+    env.login("owner")
+    orders = env.client.get("/api/orders/brand/orders")
+    assert orders.status_code == 200, orders.text
+    assert sorted(o["product_id"] for o in orders.json()) == ["priced", "second"]
+    assert all(o["channel"] == "whatsapp" and o["order_group"] for o in orders.json())
+
+
+def test_empty_email_lookup_returns_nothing(env):
+    checkout(env, item("priced"))
+    assert env.client.get("/api/orders/my-orders", params={"email": ""}).json() == []
+
+
+def test_unpriced_order_needs_a_price_before_completion(env):
+    checkout(env, item("unpriced", 2, affiliate_code="C-unpriced"))
+    order = env.db().query(am.Order).one()
+    assert env.db().query(am.AffiliateCommission).count() == 0
+    env.login("owner")
+    done = env.client.put(f"/api/orders/{order.id}/status", json={"status": "fulfilled"})
+    assert done.status_code == 400
+
+    env.login("other")
+    assert env.client.put(f"/api/orders/{order.id}/price", json={"unit_price": 100}).status_code == 403
+
+    env.login("owner")
+    priced = env.client.put(f"/api/orders/{order.id}/price", json={"unit_price": 1000})
+    assert priced.status_code == 200, priced.text
+    assert priced.json()["total_amount"] == 2000
+    assert int(env.db().query(am.AffiliateCommission).one().gross_commission) == 200
+
+    done = env.client.put(f"/api/orders/{order.id}/status", json={"status": "fulfilled"})
+    assert done.status_code == 200, done.text
+    assert env.client.put(f"/api/orders/{order.id}/price", json={"unit_price": 5}).status_code == 400
+
+
+def test_stock_is_taken_once_on_completion(env):
+    checkout(env, item("priced", 2))
+    order = env.db().query(am.Order).one()
+    env.login("owner")
+    for _ in range(2):
+        assert env.client.put(f"/api/orders/{order.id}/status", json={"status": "fulfilled"}).status_code == 200
+    assert env.db().get(am.Product, "priced").stock_quantity == 3
+
+
+@pytest.mark.parametrize("url", [
+    "/api/products/", "/api/products/slug/unpriced", "/api/products/storefront/bp1",
+    "/api/affiliate/storefront/inf", "/api/brand-profiles/storefronts/list",
+])
+def test_public_pages_cope_with_a_missing_price(env, url):
+    assert env.client.get(url).status_code == 200

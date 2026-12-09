@@ -13,3 +13,5 @@ ENV
 .pytest_cache
 .coverage
 htmlcov
+tests
+.github

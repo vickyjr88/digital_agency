@@ -57,6 +57,7 @@ from routers.brand_profiles import router as brand_profiles_router
 from routers.products import router as products_router
 from routers.affiliate import router as affiliate_router
 from routers.orders import router as orders_router
+from routers.whatsapp_orders import router as whatsapp_orders_router
 from routers.affiliate_analytics import router as affiliate_analytics_router
 from routers.digital_products import router as digital_products_router
 from routers.tumanasi import router as tumanasi_router
@@ -269,6 +270,7 @@ app.include_router(brand_profiles_router)  # /api/brand-profiles
 app.include_router(products_router)  # /api/products
 app.include_router(affiliate_router)  # /api/affiliate
 app.include_router(orders_router)  # /api/orders
+app.include_router(whatsapp_orders_router)  # /api/orders/whatsapp
 app.include_router(affiliate_analytics_router)  # /api/affiliate-analytics
 app.include_router(digital_products_router)  # /api/digital-products
 app.include_router(tumanasi_router)            # /api/tumanasi

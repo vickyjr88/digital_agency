@@ -422,6 +422,10 @@ class Order(Base):
         default=OrderStatusDB.PENDING
     )
 
+    # How the order arrived: None = website form, "whatsapp" = cart sent to WhatsApp.
+    channel = Column(String(20), nullable=True)
+    order_group = Column(String(30), nullable=True, index=True)  # one reference per cart
+
     # Digital delivery tracking
     digital_download_count = Column(Integer, default=0)  # How many times buyer downloaded
 

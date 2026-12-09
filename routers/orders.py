@@ -38,6 +38,8 @@ from schemas.affiliate import (
 from database.config import get_db
 from auth.dependencies import get_current_user
 
+from services.whatsapp_orders import check_status_change, deduct_stock_on_completion
+
 router = APIRouter(prefix="/api/orders", tags=["Orders"])
 
 
@@ -53,6 +55,10 @@ def reject_unpriced(product: Product) -> None:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This product is call to order. Confirm the price with the store on WhatsApp or by phone."
         )
+
+
+def owned_profile_ids(db: Session, user: User) -> list:
+    return [row.id for row in db.query(BrandProfile.id).filter(BrandProfile.user_id == user.id).all()]
 
 
 def generate_order_number() -> str:
@@ -830,6 +836,9 @@ async def get_my_orders_as_customer(
     Get orders by customer email (public endpoint).
     Customer can track their orders.
     """
+    if not email.strip():
+        return []
+
     orders = db.query(Order).filter(
         Order.customer_email == email
     ).order_by(Order.created_at.desc()).all()
@@ -844,15 +853,12 @@ async def get_brand_orders(
     current_user: User = Depends(get_current_user)
 ):
     """Get all orders for brand's products."""
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
-
-    if not brand_profile:
+    profile_ids = owned_profile_ids(db, current_user)
+    if not profile_ids:
         return []
 
     query = db.query(Order).filter(
-        Order.brand_profile_id == brand_profile.id
+        Order.brand_profile_id.in_(profile_ids)
     )
 
     if status:
@@ -941,6 +947,8 @@ async def admin_get_all_orders(
                 "currency": o.currency,
                 "status": o.status,
                 "payment_reference": o.payment_reference,
+                "channel": o.channel,
+                "order_group": o.order_group,
                 "affiliate_code": o.affiliate_code,
                 "commission_amount": float(o.commission_amount or 0),
                 "net_commission": float(o.net_commission or 0),
@@ -972,6 +980,8 @@ async def admin_update_order_status(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
+    check_status_change(order, status_update.status)
+    deduct_stock_on_completion(db, order, order.status, status_update.status)
     order.status = status_update.status
     if status_update.status == "fulfilled":
         order.fulfilled_at = datetime.utcnow()
@@ -1045,7 +1055,7 @@ async def get_order_details(
         InfluencerProfile.user_id == current_user.id
     ).first()
 
-    is_brand = brand_profile and order.brand_profile_id == brand_profile.id
+    is_brand = order.brand_profile_id in owned_profile_ids(db, current_user)
     is_influencer = influencer and order.attributed_influencer_id == influencer.id
 
     if not (is_brand or is_influencer or current_user.role == UserRole.ADMIN):
@@ -1074,11 +1084,8 @@ async def update_order_status(
     When marked as 'fulfilled', commission is paid immediately.
     """
     # Verify brand ownership
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
-
-    if not brand_profile:
+    profile_ids = owned_profile_ids(db, current_user)
+    if not profile_ids:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized. Brand profile required."
@@ -1086,7 +1093,7 @@ async def update_order_status(
 
     order = db.query(Order).filter(
         Order.id == order_id,
-        Order.brand_profile_id == brand_profile.id
+        Order.brand_profile_id.in_(profile_ids)
     ).first()
 
     if not order:
@@ -1096,6 +1103,8 @@ async def update_order_status(
         )
 
     old_status = order.status
+    check_status_change(order, status_update.status)
+    deduct_stock_on_completion(db, order, old_status, status_update.status)
 
     # Update status
     order.status = status_update.status
@@ -1150,13 +1159,9 @@ async def delete_order(
     current_user: User = Depends(get_current_user)
 ):
     """Delete order. Only for pending orders."""
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
-
     order = db.query(Order).filter(
         Order.id == order_id,
-        Order.brand_profile_id == brand_profile.id
+        Order.brand_profile_id.in_(owned_profile_ids(db, current_user))
     ).first()
 
     if not order:

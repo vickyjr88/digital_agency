@@ -263,6 +263,7 @@ async def list_storefronts(
             "website_url": profile.website_url,
             "instagram_handle": profile.instagram_handle,
             "facebook_page": profile.facebook_page,
+            "whatsapp_number": profile.whatsapp_number,
             "product_count": product_count,
         })
 
