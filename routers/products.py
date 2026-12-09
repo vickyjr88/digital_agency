@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File, Response
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from typing import List, Optional
 from decimal import Decimal
 import re
@@ -159,14 +159,19 @@ async def list_products(
     brand_profile_id: Optional[str] = None,
     min_commission: Optional[float] = None,
     max_commission: Optional[float] = None,
+    is_digital: Optional[bool] = None,
+    sort: str = Query("newest", pattern="^(newest|price_asc|price_desc)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    response: Response = None,
     db: Session = Depends(get_db)
 ):
     """
     List all products (marketplace view).
     Public endpoint for influencers to browse products.
     Supports optional brand_profile_id filter for storefront views.
+    The number of products matching the filters, across all pages, is sent
+    in the X-Total-Count header.
     """
     query = db.query(Product).options(joinedload(Product.brand_profile))
 
@@ -179,6 +184,9 @@ async def list_products(
 
     if brand_profile_id:
         query = query.filter(Product.brand_profile_id == brand_profile_id)
+
+    if is_digital is not None:
+        query = query.filter(Product.is_digital.is_(is_digital))
 
     if search:
         search_term = f"%{search}%"
@@ -199,7 +207,15 @@ async def list_products(
 
     # Pagination
     total = query.count()
-    products = query.order_by(Product.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    if response is not None:
+        response.headers["X-Total-Count"] = str(total)
+    if sort == "newest":
+        order = [Product.created_at.desc()]
+    else:
+        # Priced items first; "price on request" items always last.
+        unpriced = case((or_(Product.call_to_order.is_(True), Product.price.is_(None)), 1), else_=0)
+        order = [unpriced, Product.price.asc() if sort == "price_asc" else Product.price.desc(), Product.created_at.desc()]
+    products = query.order_by(*order).offset((page - 1) * page_size).limit(page_size).all()
 
     # Enrich with brand name and signed URLs
     results = []

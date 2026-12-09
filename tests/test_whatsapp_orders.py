@@ -113,3 +113,31 @@ def test_stock_is_taken_once_on_completion(env):
 ])
 def test_public_pages_cope_with_a_missing_price(env, url):
     assert env.client.get(url).status_code == 200
+
+
+def test_product_list_reports_the_real_total(env):
+    client = env.client
+    first = client.get("/api/products/?page_size=2")
+    assert len(first.json()) == 2
+    assert first.headers["x-total-count"] == "4"
+    last = client.get("/api/products/?page_size=2&page=2")
+    assert len(last.json()) == 2
+    assert {p["id"] for p in first.json()} | {p["id"] for p in last.json()} == {"priced", "unpriced", "second", "ebook"}
+
+
+def test_product_list_total_follows_the_filters(env):
+    client = env.client
+    digital = client.get("/api/products/?is_digital=true")
+    assert [p["id"] for p in digital.json()] == ["ebook"]
+    assert digital.headers["x-total-count"] == "1"
+    physical = client.get("/api/products/?is_digital=false&page_size=1")
+    assert physical.headers["x-total-count"] == "3"
+    assert client.get("/api/products/?search=nothing-matches").headers["x-total-count"] == "0"
+
+
+def test_product_list_sorts_by_price_with_unpriced_last(env):
+    client = env.client
+    ids = lambda sort: [p["id"] for p in client.get(f"/api/products/?sort={sort}").json()]
+    assert ids("price_asc") == ["ebook", "second", "priced", "unpriced"]
+    assert ids("price_desc") == ["priced", "second", "ebook", "unpriced"]
+    assert client.get("/api/products/?sort=nonsense").status_code == 422
