@@ -8,9 +8,6 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Debug: print the database URL being used
-print(f"DATABASE_URL loaded: {os.getenv('DATABASE_URL')}")
-
 # Database URL from environment variable
 # Use 'postgres' as host when running in Docker (service name from docker-compose)
 # Use 'localhost' when running locally outside Docker
