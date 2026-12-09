@@ -210,11 +210,11 @@ async def list_products(
     if response is not None:
         response.headers["X-Total-Count"] = str(total)
     if sort == "newest":
-        order = [Product.created_at.desc()]
+        order = [Product.created_at.desc(), Product.id]
     else:
         # Priced items first; "price on request" items always last.
         unpriced = case((or_(Product.call_to_order.is_(True), Product.price.is_(None)), 1), else_=0)
-        order = [unpriced, Product.price.asc() if sort == "price_asc" else Product.price.desc(), Product.created_at.desc()]
+        order = [unpriced, Product.price.asc() if sort == "price_asc" else Product.price.desc(), Product.created_at.desc(), Product.id]
     products = query.order_by(*order).offset((page - 1) * page_size).limit(page_size).all()
 
     # Enrich with brand name and signed URLs

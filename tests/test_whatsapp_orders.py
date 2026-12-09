@@ -141,3 +141,20 @@ def test_product_list_sorts_by_price_with_unpriced_last(env):
     assert ids("price_asc") == ["ebook", "second", "priced", "unpriced"]
     assert ids("price_desc") == ["priced", "second", "ebook", "unpriced"]
     assert client.get("/api/products/?sort=nonsense").status_code == 422
+
+
+@pytest.mark.parametrize("sort", ["newest", "price_asc", "price_desc"])
+def test_paging_neither_repeats_nor_skips_products_created_together(env, sort):
+    # Imports create many products in the same instant; their order must still be stable.
+    s = env.db()
+    stamp = s.get(am.Product, "priced").created_at
+    for i in range(30):
+        s.add(am.Product(id=f"imp{i:02d}", brand_profile_id="bp1", name=f"Imported {i}", slug=f"imp{i}",
+                         description="x", category="Computers", price=100, status="active", is_digital=False,
+                         commission_type="percentage", commission_rate=10, in_stock=True, created_at=stamp))
+    s.commit()
+    s.close()
+    seen = []
+    for page in range(1, 6):
+        seen += [p["id"] for p in env.client.get(f"/api/products/?page_size=8&page={page}&sort={sort}").json()]
+    assert len(seen) == len(set(seen)) == 34
