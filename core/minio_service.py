@@ -8,6 +8,7 @@ from botocore.client import Config
 from botocore.exceptions import ClientError
 from typing import Optional
 from datetime import datetime
+from urllib.parse import unquote, urlparse
 
 MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT", "https://minio.vitaldigitalmedia.net")
 # Public endpoint is what the browser will reach.
@@ -173,6 +174,20 @@ def upload_product_image(
     }
 
 
+def object_key_of(object_key_or_url: str) -> str:
+    """
+    The object key behind a stored image value, which is either the key itself or, on products created before keys
+    were stored, a whole pre-signed address. An address carries the key percent-encoded, so it has to be decoded:
+    signing the encoded form encodes it again and points at a file that does not exist.
+    """
+    if not object_key_or_url or "://" not in object_key_or_url:
+        return object_key_or_url
+    parts = urlparse(object_key_or_url).path.strip("/").split("/")
+    if len(parts) > 1 and parts[0] == MINIO_BUCKET:
+        return unquote("/".join(parts[1:]))
+    return object_key_or_url  # not one of ours
+
+
 def sign_url(object_key_or_url: str, expiry_seconds: int = 60 * 60 * 24 * 7) -> str:
     """
     Given an object key or an existing (possibly expired) pre-signed URL,
@@ -181,22 +196,9 @@ def sign_url(object_key_or_url: str, expiry_seconds: int = 60 * 60 * 24 * 7) -> 
     if not object_key_or_url:
         return object_key_or_url
 
-    object_key = object_key_or_url
-    if "://" in object_key_or_url:
-        # It's a full URL. Extract the path.
-        # Format: https://host/bucket/object_key?params
-        try:
-            from urllib.parse import urlparse
-            path = urlparse(object_key_or_url).path
-            # path starts with /bucket/
-            parts = path.strip("/").split("/")
-            if len(parts) > 1 and parts[0] == MINIO_BUCKET:
-                object_key = "/".join(parts[1:])
-            else:
-                # Might not be our bucket or unexpected format
-                return object_key_or_url
-        except Exception:
-            return object_key_or_url
+    object_key = object_key_of(object_key_or_url)
+    if "://" in object_key:
+        return object_key_or_url
 
     # Generate a fresh pre-signed URL
     try:

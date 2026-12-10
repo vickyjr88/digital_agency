@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import case, func, or_
 from typing import List, Optional
 from decimal import Decimal
+from urllib.parse import unquote
 import re
 
 from core.minio_service import (
@@ -14,6 +15,7 @@ from core.minio_service import (
     upload_product_image,
     delete_product_image,
     sign_url,
+    object_key_of,
 )
 
 ALLOWED_IMAGE_MIME_TYPES = {
@@ -481,14 +483,15 @@ async def update_product(
         update_data["price"] = None
         update_data["compare_at_price"] = None
 
-    # Update slug if name changed
-    if 'name' in update_data:
-        base_slug = generate_slug(update_data['name'])
-        product.slug = ensure_unique_slug(db, base_slug, product_id)
+    # The link only moves when the title really changes: the edit screen sends the title on every save, and a link that
+    # has been shared must survive an ordinary edit.
+    new_name = update_data.pop('name', None)
+    if new_name and new_name != product.name:
+        product.name = new_name
+        product.slug = ensure_unique_slug(db, generate_slug(new_name), product_id)
 
     for field, value in update_data.items():
-        if field != 'name':  # Already handled slug
-            setattr(product, field, value)
+        setattr(product, field, value)
 
     try:
         db.commit()
@@ -981,16 +984,20 @@ async def delete_product_image_endpoint(
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
 
-    # Delete from MinIO
-    delete_product_image(object_key)
-
-    # The images list stores presigned URLs; filter out by matching object_key substring
+    # The screen takes the key out of the address it was shown, so it may arrive percent-encoded. Only a file this
+    # product actually has can be removed.
+    wanted = {object_key, unquote(object_key)}
     existing_images = list(product.images or [])
-    updated_images = [img for img in existing_images if object_key not in img]
+    found = [img for img in existing_images + [product.thumbnail] if img and object_key_of(img) in wanted]
+    if not found:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="That image is not on this product")
+
+    delete_product_image(object_key_of(found[0]))
+    updated_images = [img for img in existing_images if object_key_of(img) not in wanted]
     product.images = updated_images
 
     # Reset thumbnail if it was deleted
-    if product.thumbnail and object_key in product.thumbnail:
+    if product.thumbnail and object_key_of(product.thumbnail) in wanted:
         product.thumbnail = updated_images[0] if updated_images else None
 
     db.commit()
