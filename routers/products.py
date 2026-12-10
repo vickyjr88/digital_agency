@@ -94,6 +94,26 @@ def ensure_unique_slug(db: Session, base_slug: str, product_id: Optional[str] = 
         counter += 1
 
 
+def is_admin(user: User) -> bool:
+    role = user.role.value if hasattr(user.role, 'value') else str(user.role)
+    return role.lower() == "admin"
+
+
+def get_manageable_product(db: Session, product_id: str, user: User) -> Product:
+    """The product, if this user may change it: an admin any product, anyone else only their own stores'."""
+    query = db.query(Product).filter(Product.id == product_id)
+    if not is_admin(user):
+        mine = db.query(BrandProfile.id).filter(BrandProfile.user_id == user.id)
+        query = query.filter(Product.brand_profile_id.in_(mine))
+    product = query.first()
+    if not product:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Product not found or you don't have permission"
+        )
+    return product
+
+
 @router.post("/", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
 async def create_product(
     product_data: ProductCreate,
@@ -349,6 +369,7 @@ async def list_my_products(
 async def admin_get_all_products(
     status_filter: Optional[str] = None,
     search: Optional[str] = None,
+    is_digital: Optional[bool] = None,
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -365,6 +386,11 @@ async def admin_get_all_products(
 
     if status_filter and status_filter != "all":
         query = query.filter(Product.status == status_filter)
+
+    if is_digital is not None:
+        # Rows without the flag count as physical.
+        digital = Product.is_digital.is_(True)
+        query = query.filter(digital if is_digital else or_(Product.is_digital.is_(False), Product.is_digital.is_(None)))
 
     if search:
         query = query.filter(or_(
@@ -453,29 +479,8 @@ async def update_product(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Update product. Only brand owner can update."""
-    # Get brand profile
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
-
-    if not brand_profile:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized"
-        )
-
-    # Get product
-    product = db.query(Product).filter(
-        Product.id == product_id,
-        Product.brand_profile_id == brand_profile.id
-    ).first()
-
-    if not product:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Product not found or you don't have permission"
-        )
+    """Update product. The brand owner or an admin."""
+    product = get_manageable_product(db, product_id, current_user)
 
     # Update fields
     update_data = product_data.dict(exclude_unset=True)
@@ -513,28 +518,9 @@ async def delete_product(
 ):
     """
     Delete product (soft delete - archives it).
-    Only brand owner can delete.
+    The brand owner or an admin.
     """
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
-
-    if not brand_profile:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized"
-        )
-
-    product = db.query(Product).filter(
-        Product.id == product_id,
-        Product.brand_profile_id == brand_profile.id
-    ).first()
-
-    if not product:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Product not found"
-        )
+    product = get_manageable_product(db, product_id, current_user)
 
     # Soft delete - archive instead of deleting
     product.status = "archived"
@@ -655,21 +641,7 @@ async def add_product_variant(
     current_user: User = Depends(get_current_user)
 ):
     """Add a variant to a product."""
-    # Verify ownership
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
-
-    product = db.query(Product).filter(
-        Product.id == product_id,
-        Product.brand_profile_id == brand_profile.id
-    ).first()
-
-    if not product:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Product not found or not authorized"
-        )
+    product = get_manageable_product(db, product_id, current_user)
 
     # Create variant
     variant = ProductVariant(
@@ -719,22 +691,10 @@ async def upload_digital_file(
 ):
     """
     Upload the digital file (PDF, EPUB, ZIP, MP4, MP3) for a product.
-    Only the brand owner can upload.  File is stored in MinIO.
+    The brand owner or an admin can upload.  File is stored in MinIO.
     Returns updated file metadata.
     """
-    # Verify ownership
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
-    if not brand_profile:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
-
-    product = db.query(Product).filter(
-        Product.id == product_id,
-        Product.brand_profile_id == brand_profile.id
-    ).first()
-    if not product:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+    product = get_manageable_product(db, product_id, current_user)
 
     # Validate MIME type
     content_type = file.content_type or "application/octet-stream"
@@ -854,19 +814,8 @@ async def delete_digital_file(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Remove the digital file from a product (brand owner only)."""
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
-    if not brand_profile:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
-
-    product = db.query(Product).filter(
-        Product.id == product_id,
-        Product.brand_profile_id == brand_profile.id
-    ).first()
-    if not product:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+    """Remove the digital file from a product (brand owner or admin)."""
+    product = get_manageable_product(db, product_id, current_user)
 
     if product.digital_file_key:
         delete_digital_product(product.digital_file_key)
@@ -893,23 +842,11 @@ async def upload_product_image_endpoint(
 ):
     """
     Upload a product image (JPEG, PNG, WebP, GIF) for a product.
-    Only the brand owner can upload.  File is stored in MinIO.
+    The brand owner or an admin can upload.  File is stored in MinIO.
     Returns the presigned URL (7-day) and object key.
     Up to 10 images per product are supported.
     """
-    # Verify ownership
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
-    if not brand_profile:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
-
-    product = db.query(Product).filter(
-        Product.id == product_id,
-        Product.brand_profile_id == brand_profile.id
-    ).first()
-    if not product:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+    product = get_manageable_product(db, product_id, current_user)
 
     # Validate MIME type
     content_type = file.content_type or "application/octet-stream"
@@ -969,30 +906,21 @@ async def delete_product_image_endpoint(
     """
     Delete a specific product image by its MinIO object key.
     Removes the image from MinIO and from the product's images list.
-    Brand owner only.
+    The brand owner or an admin.
     """
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
-    if not brand_profile:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
+    product = get_manageable_product(db, product_id, current_user)
 
-    product = db.query(Product).filter(
-        Product.id == product_id,
-        Product.brand_profile_id == brand_profile.id
-    ).first()
-    if not product:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
-
-    # The screen takes the key out of the address it was shown, so it may arrive percent-encoded. Only a file this
-    # product actually has can be removed.
-    wanted = {object_key, unquote(object_key)}
+    # The screen sends the address it was shown (older screens a key taken from it, possibly percent-encoded). Only a
+    # picture this product actually has can be removed.
+    wanted = {object_key, unquote(object_key), object_key_of(object_key)}
     existing_images = list(product.images or [])
     found = [img for img in existing_images + [product.thumbnail] if img and object_key_of(img) in wanted]
     if not found:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="That image is not on this product")
 
-    delete_product_image(object_key_of(found[0]))
+    stored_key = object_key_of(found[0])
+    if "://" not in stored_key:  # pictures hosted elsewhere are only unlisted
+        delete_product_image(stored_key)
     updated_images = [img for img in existing_images if object_key_of(img) not in wanted]
     product.images = updated_images
 
