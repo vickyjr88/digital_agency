@@ -436,8 +436,6 @@ def register(user_data: UserRegister, db: Session = Depends(get_db)):
                 "email": new_user.email,
                 "name": new_user.name,
                 "user_type": new_user.user_type.value if hasattr(new_user.user_type, 'value') else str(new_user.user_type),
-                "role": role_of(new_user),
-                "areas": areas_of(new_user),
                 "subscription_tier": new_user.subscription_tier.value if hasattr(new_user.subscription_tier, 'value') else str(new_user.subscription_tier),
                 "created_at": new_user.created_at.isoformat() if new_user.created_at else None,
             }
@@ -448,8 +446,6 @@ def register(user_data: UserRegister, db: Session = Depends(get_db)):
             properties={
                 "email": new_user.email,
                 "user_type": new_user.user_type.value if hasattr(new_user.user_type, 'value') else str(new_user.user_type),
-                "role": role_of(new_user),
-                "areas": areas_of(new_user),
                 "subscription_tier": new_user.subscription_tier.value if hasattr(new_user.subscription_tier, 'value') else str(new_user.subscription_tier),
             }
         )
@@ -485,8 +481,6 @@ def login_new(credentials: UserLogin, db: Session = Depends(get_db)):
             properties={
                 "email": user.email,
                 "user_type": user.user_type.value if hasattr(user.user_type, 'value') else str(user.user_type),
-                "role": role_of(user),
-                "areas": areas_of(user),
             }
         )
     except Exception as e:
