@@ -8,6 +8,8 @@ from typing import List, Optional
 from datetime import datetime
 
 from database.config import get_db
+from auth.dependencies import is_platform_admin
+from auth.staff import require_area
 from database.models import User, UserType
 from database.marketplace_models import InfluencerProfile, Package
 from schemas.marketplace import (
@@ -21,7 +23,7 @@ from schemas.marketplace import (
 )
 from auth.roles import UserType as UserTypeRole
 from auth.decorators import require_user_type, require_permission, AuthError
-from auth.dependencies import is_platform_admin
+from auth.dependencies import get_current_user
 
 router = APIRouter(prefix="/influencers", tags=["Influencers"])
 
@@ -189,13 +191,13 @@ async def get_my_influencer_stats(
 # ADMIN ENDPOINTS
 # ============================================================================
 
-@router.get("/admin", response_model=dict)
+@router.get("/admin", response_model=dict, dependencies=[Depends(require_area("marketplace"))])
 async def get_all_influencers_admin(
     query: Optional[str] = Query(None, description="Search query"),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Get all influencers for admin dashboard."""
     base_query = db.query(InfluencerProfile)
@@ -225,10 +227,10 @@ async def get_all_influencers_admin(
     }
 
 
-@router.get("/admin/pending", response_model=list)
+@router.get("/admin/pending", response_model=list, dependencies=[Depends(require_area("marketplace"))])
 async def get_pending_influencers(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Get list of influencers pending verification (Admin only)."""
     profiles = db.query(InfluencerProfile).filter(
@@ -238,12 +240,12 @@ async def get_pending_influencers(
     return [_profile_to_response(p) for p in profiles]
 
 
-@router.put("/admin/{influencer_id}/verify", response_model=InfluencerProfileResponse)
+@router.put("/admin/{influencer_id}/verify", response_model=InfluencerProfileResponse, dependencies=[Depends(require_area("marketplace"))])
 async def verify_influencer(
     influencer_id: str,
     action: str = Query(..., description="approve or reject"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Approve or reject an influencer's verification (Admin only)."""
     profile = db.query(InfluencerProfile).filter(
@@ -540,13 +542,13 @@ async def get_influencer_packages(
 # ADMIN ENDPOINTS
 # ============================================================================
 
-@router.get("/admin", response_model=dict)
+@router.get("/admin", response_model=dict, dependencies=[Depends(require_area("marketplace"))])
 async def get_all_influencers_admin(
     query: Optional[str] = Query(None, description="Search query"),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Get all influencers for admin dashboard."""
     base_query = db.query(InfluencerProfile)
@@ -576,10 +578,10 @@ async def get_all_influencers_admin(
     }
 
 
-@router.get("/admin/pending", response_model=list)
+@router.get("/admin/pending", response_model=list, dependencies=[Depends(require_area("marketplace"))])
 async def get_pending_influencers(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Get list of influencers pending verification (Admin only)."""
     profiles = db.query(InfluencerProfile).filter(
@@ -589,12 +591,12 @@ async def get_pending_influencers(
     return [_profile_to_response(p) for p in profiles]
 
 
-@router.put("/admin/{influencer_id}/verify", response_model=InfluencerProfileResponse)
+@router.put("/admin/{influencer_id}/verify", response_model=InfluencerProfileResponse, dependencies=[Depends(require_area("marketplace"))])
 async def verify_influencer(
     influencer_id: str,
     action: str = Query(..., description="approve or reject"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Approve or reject an influencer's verification (Admin only)."""
     profile = db.query(InfluencerProfile).filter(

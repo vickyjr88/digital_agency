@@ -24,8 +24,8 @@ from schemas.affiliate import (
     TopPerformingAffiliate
 )
 from database.config import get_db
+from auth.staff import require_area
 from auth.dependencies import get_current_user
-from auth.dependencies import is_platform_admin
 
 router = APIRouter(prefix="/api/affiliate-analytics", tags=["Affiliate Analytics"])
 
@@ -434,7 +434,7 @@ async def get_brand_top_products(
         )
         for r in results
     ]
-@router.get("/admin/affiliate-stats")
+@router.get("/admin/affiliate-stats", dependencies=[Depends(require_area("money"))])
 async def get_admin_affiliate_stats(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -443,12 +443,6 @@ async def get_admin_affiliate_stats(
     System-wide affiliate performance stats for admin.
     Provides a global view of clicks, influencers, sales, and top performers.
     """
-    is_admin = is_platform_admin(current_user)
-    if not is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin access required"
-        )
         
     # Global metrics
     total_clicks = db.query(func.count(AffiliateClick.id)).scalar() or 0

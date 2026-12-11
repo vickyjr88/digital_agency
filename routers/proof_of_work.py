@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 import logging
 
 from database.config import get_db
+from auth.staff import can
 from database.models import User, UserType
 from database.marketplace_models import (
     ProofOfWork, ProofOfWorkStatus,
@@ -28,7 +29,6 @@ from auth.dependencies import get_current_user
 router = APIRouter(prefix="/proof-of-work", tags=["Proof of Work"])
 
 from config.app_config import PLATFORM_FEE_PERCENT, MIN_WITHDRAWAL_AMOUNT_CENTS
-from auth.dependencies import is_platform_admin
 
 
 # ============================================================================
@@ -371,7 +371,7 @@ async def review_proof_of_work(
         )
     
     # Verify brand owns the campaign or is admin
-    is_admin = is_platform_admin(current_user)
+    is_admin = can(current_user, "marketplace")
     is_owner = proof.campaign and proof.campaign.brand_id == current_user.id
 
     if not (is_admin or is_owner):

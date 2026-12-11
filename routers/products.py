@@ -59,6 +59,7 @@ from schemas.affiliate import (
     PaginatedResponse
 )
 from database.config import get_db
+from auth.staff import can, require_area
 from auth.dependencies import get_current_user
 
 router = APIRouter(prefix="/api/products", tags=["Products"])
@@ -95,8 +96,7 @@ def ensure_unique_slug(db: Session, base_slug: str, product_id: Optional[str] = 
 
 
 def is_admin(user: User) -> bool:
-    role = user.role.value if hasattr(user.role, 'value') else str(user.role)
-    return role.lower() == "admin"
+    return can(user, "catalogue")
 
 
 def get_manageable_product(db: Session, product_id: str, user: User) -> Product:
@@ -288,7 +288,7 @@ async def list_my_products(
     """Get all products belonging to current brand (or all for admins) with stats."""
     # Check if user is admin
     role_val = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
-    is_admin = role_val.lower() == "admin"
+    is_admin = can(current_user, "catalogue")
 
     if is_admin:
         query = db.query(Product)
@@ -365,7 +365,7 @@ async def list_my_products(
 # ADMIN ENDPOINTS (must be before /{product_id} to avoid path conflicts)
 # ============================================================================
 
-@router.get("/admin/all-products")
+@router.get("/admin/all-products", dependencies=[Depends(require_area("catalogue"))])
 async def admin_get_all_products(
     status_filter: Optional[str] = None,
     search: Optional[str] = None,
@@ -376,9 +376,6 @@ async def admin_get_all_products(
     current_user: User = Depends(get_current_user)
 ):
     """Admin: Get all products across the system."""
-    role_val = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
-    if role_val.lower() != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required")
 
     query = db.query(Product).options(
         joinedload(Product.brand_profile)
@@ -768,7 +765,7 @@ async def get_digital_file_download_url(
 
     # Check if requester is admin — admins can download any product
     role_val = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
-    is_admin = role_val.lower() == "admin"
+    is_admin = can(current_user, "catalogue")
 
     if not is_admin:
         # Check if requester is the brand owner

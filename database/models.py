@@ -38,7 +38,9 @@ class TeamRole(str, enum.Enum):
     ADMIN = "admin"
 
 class UserRole(str, enum.Enum):
-    ADMIN = "admin"
+    ADMIN = "admin"            # the owner: everything
+    OPERATIONS = "operations"  # staff; see auth/staff.py for what each may do
+    FINANCE = "finance"
     USER = "user"
 
 

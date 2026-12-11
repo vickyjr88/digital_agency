@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from database.config import get_db
+from auth.staff import require_area
 from database.models import User
 from database.affiliate_models import SystemCategory, CategoryType
 from auth.dependencies import get_current_user
@@ -51,15 +52,13 @@ def get_categories(
     # Order alphabetically
     return query.order_by(SystemCategory.name).all()
 
-@router.post("/", response_model=SystemCategoryResponse)
+@router.post("/", response_model=SystemCategoryResponse, dependencies=[Depends(require_area("catalogue"))])
 def create_category(
     category_in: SystemCategoryCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """Create a new category (admin only)"""
-    if current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="Only admins can manage categories")
     
     slug = create_slug(category_in.name)
     
@@ -82,15 +81,13 @@ def create_category(
     db.refresh(db_cat)
     return db_cat
 
-@router.delete("/{category_id}")
+@router.delete("/{category_id}", dependencies=[Depends(require_area("catalogue"))])
 def delete_category(
     category_id: str,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """Delete or deactivate a category (admin only)"""
-    if current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="Only admins can manage categories")
         
     db_cat = db.query(SystemCategory).filter(SystemCategory.id == category_id).first()
     if not db_cat:

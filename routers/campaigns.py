@@ -10,6 +10,8 @@ from datetime import datetime, timedelta
 from auth.dependencies import get_optional_current_user
 
 from database.config import get_db
+from auth.dependencies import get_current_user
+from auth.staff import can, require_area
 from database.models import User, UserType, Brand
 from database.marketplace_models import (
     InfluencerProfile, Package, Campaign, Deliverable, Wallet, 
@@ -71,7 +73,7 @@ async def create_campaign(
             raise HTTPException(status_code=404, detail="Brand not found")
         
         # Check ownership (unless admin)
-        is_admin = is_platform_admin(current_user)
+        is_admin = can(current_user, "marketplace")
         
         if not is_admin and brand_entity.user_id != current_user.id:
             raise HTTPException(status_code=403, detail="You can only create campaigns for brands you own.")
@@ -198,7 +200,7 @@ async def list_campaigns(
         # Handle User Role filters for merged accounts
         user_type = current_user.user_type
         
-        is_admin = is_platform_admin(current_user)
+        is_admin = can(current_user, "marketplace")
 
         if is_admin and not role:
             # Admin can see all campaigns (no filter)
@@ -237,12 +239,12 @@ async def list_campaigns(
 # ADMIN ENDPOINTS
 # ============================================================================
 
-@router.get("/admin", response_model=dict)
+@router.get("/admin", response_model=dict, dependencies=[Depends(require_area("marketplace"))])
 async def get_all_campaigns_admin(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Get all campaigns for admin dashboard."""
     query = db.query(Campaign)
@@ -261,13 +263,13 @@ async def get_all_campaigns_admin(
     }
 
 
-@router.post("/admin/{campaign_id}/resolve-dispute")
+@router.post("/admin/{campaign_id}/resolve-dispute", dependencies=[Depends(require_area("marketplace"))])
 async def resolve_dispute(
     campaign_id: str,
     decision: str = Query(..., description="refund_brand or pay_influencer"),
     resolution_notes: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """
     Resolve a campaign dispute (Admin only).
@@ -627,7 +629,6 @@ async def mark_published(
 from typing import Optional
 from fastapi import Query
 from database.marketplace_models import Bid, BidStatusDB, Dispute, DisputeStatusDB
-from auth.dependencies import is_platform_admin
 
 @router.post("/{campaign_id}/complete")
 async def complete_campaign(
@@ -779,7 +780,7 @@ def _get_campaign_for_influencer(campaign_id: str, user: User, db: Session) -> C
         InfluencerProfile.user_id == user.id
     ).first()
     
-    if not profile and not is_platform_admin(user):
+    if not profile and not can(user, "marketplace"):
         raise HTTPException(status_code=403, detail="Influencer profile required")
     
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
@@ -799,7 +800,7 @@ def _get_campaign_for_influencer(campaign_id: str, user: User, db: Session) -> C
         if accepted_bid:
             has_accepted_bid = True
             
-    if not is_platform_admin(user) and campaign.influencer_id != profile.id and not has_accepted_bid:
+    if not can(user, "marketplace") and campaign.influencer_id != profile.id and not has_accepted_bid:
         raise HTTPException(status_code=403, detail="Access denied")
     
     return campaign
@@ -818,7 +819,7 @@ def _get_campaign_for_brand(campaign_id: str, user: User, db: Session) -> Campai
     
     # Check if user owns the campaign or is admin
     user_type = _get_user_type(user)
-    is_admin = user_type == UserTypeRole.ADMIN
+    is_admin = can(user, "marketplace")
     is_owner = campaign.brand_id == user.id
     
     if not is_admin and not is_owner:
@@ -830,7 +831,7 @@ def _get_campaign_for_brand(campaign_id: str, user: User, db: Session) -> Campai
 
 def _can_access_campaign(user: User, campaign: Campaign, db: Session) -> bool:
     """Check if user can access campaign."""
-    if is_platform_admin(user):
+    if can(user, "marketplace"):
         return True
     
     if campaign.brand_id == user.id:
@@ -1112,7 +1113,7 @@ def _campaign_to_response(campaign: Campaign, db: Session, include_deliverables:
 # ADMIN CAMPAIGN MANAGEMENT ENDPOINTS
 # ============================================================================
 
-@router.put("/admin/{campaign_id}", response_model=CampaignResponse)
+@router.put("/admin/{campaign_id}", response_model=CampaignResponse, dependencies=[Depends(require_area("marketplace"))])
 async def update_campaign_admin(
     campaign_id: str,
     title: Optional[str] = None,
@@ -1121,7 +1122,7 @@ async def update_campaign_admin(
     status: Optional[str] = None,
     deadline: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Update campaign details (Admin only)."""
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
@@ -1154,11 +1155,11 @@ async def update_campaign_admin(
     return _campaign_to_response(campaign, db)
 
 
-@router.delete("/admin/{campaign_id}")
+@router.delete("/admin/{campaign_id}", dependencies=[Depends(require_area("marketplace"))])
 async def delete_campaign_admin(
     campaign_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Delete a campaign (Admin only)."""
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
@@ -1172,11 +1173,11 @@ async def delete_campaign_admin(
     return {"message": "Campaign deleted successfully", "campaign_id": campaign_id}
 
 
-@router.post("/admin/{campaign_id}/disassociate-influencer")
+@router.post("/admin/{campaign_id}/disassociate-influencer", dependencies=[Depends(require_area("marketplace"))])
 async def disassociate_influencer_admin(
     campaign_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Remove influencer from campaign (Admin only)."""
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()

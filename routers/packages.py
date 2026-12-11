@@ -8,6 +8,7 @@ from typing import List, Optional
 from datetime import datetime
 
 from database.config import get_db
+from auth.staff import require_area
 from database.models import User
 from database.marketplace_models import InfluencerProfile, Package, PackageStatusDB, PlatformTypeDB
 from schemas.marketplace import (
@@ -19,6 +20,7 @@ from schemas.marketplace import (
 )
 from auth.roles import UserType as UserTypeRole
 from auth.decorators import require_user_type, AuthError
+from auth.dependencies import get_current_user
 
 router = APIRouter(prefix="/packages", tags=["Packages"])
 
@@ -108,12 +110,12 @@ async def get_my_packages(
 # ADMIN ENDPOINTS
 # ============================================================================
 
-@router.get("/admin", response_model=dict)
+@router.get("/admin", response_model=dict, dependencies=[Depends(require_area("marketplace"))])
 async def get_all_packages_admin(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Get all packages for admin dashboard."""
     query = db.query(Package)

@@ -13,6 +13,7 @@ import os
 import httpx
 
 from database.config import get_db
+from auth.staff import require_area
 from database.models import User
 from auth.roles import UserType as UserTypeRole
 from database.marketplace_models import (
@@ -39,12 +40,12 @@ class RejectWithdrawalRequest(BaseModel):
 # ADMIN WITHDRAWAL ENDPOINTS
 # ============================================================================
 
-@router.get("/pending")
+@router.get("/pending", dependencies=[Depends(require_area("money"))])
 async def get_pending_withdrawals(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Get all pending withdrawal requests."""
     
@@ -97,13 +98,13 @@ async def get_pending_withdrawals(
     }
 
 
-@router.get("/history")
+@router.get("/history", dependencies=[Depends(require_area("money"))])
 async def get_withdrawal_history(
     status_filter: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Get all withdrawal requests with optional status filter."""
     
@@ -154,11 +155,11 @@ async def get_withdrawal_history(
     }
 
 
-@router.get("/{withdrawal_id}")
+@router.get("/{withdrawal_id}", dependencies=[Depends(require_area("money"))])
 async def get_withdrawal_detail(
     withdrawal_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Get detailed info about a withdrawal request."""
     
@@ -217,12 +218,12 @@ async def get_withdrawal_detail(
     }
 
 
-@router.post("/{withdrawal_id}/process")
+@router.post("/{withdrawal_id}/process", dependencies=[Depends(require_area("money"))])
 async def process_withdrawal(
     withdrawal_id: str,
     request: ProcessWithdrawalRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Process a pending withdrawal (manual or via Paystack)."""
     
@@ -293,12 +294,12 @@ async def process_withdrawal(
     }
 
 
-@router.post("/{withdrawal_id}/reject")
+@router.post("/{withdrawal_id}/reject", dependencies=[Depends(require_area("money"))])
 async def reject_withdrawal(
     withdrawal_id: str,
     request: RejectWithdrawalRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Reject a pending withdrawal and refund to wallet."""
     
@@ -348,10 +349,10 @@ async def reject_withdrawal(
     }
 
 
-@router.get("/stats/summary")
+@router.get("/stats/summary", dependencies=[Depends(require_area("money"))])
 async def get_withdrawal_stats(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Get withdrawal statistics for admin dashboard."""
     

@@ -9,6 +9,7 @@ from typing import List, Optional
 from datetime import datetime
 
 from database.config import get_db
+from auth.staff import can, require_area
 from database.models import User, UserType
 from database.marketplace_models import (
     Bid, BidStatusDB, Campaign, CampaignStatusDB,
@@ -16,7 +17,6 @@ from database.marketplace_models import (
 )
 from auth.dependencies import get_current_user
 from schemas.marketplace import BidCreate, BidResponse, BidUpdate
-from auth.dependencies import is_platform_admin
 
 router = APIRouter(prefix="/bids", tags=["bids"])
 
@@ -179,7 +179,7 @@ async def get_campaign_bids(
     # Note: We do NOT rely on current_user.user_type, since users can act as both influencer/brand
     is_owner = campaign.brand_id == current_user.id
     
-    if not (is_platform_admin(current_user) or is_owner):
+    if not (can(current_user, "marketplace") or is_owner):
         raise HTTPException(
             status_code=http_status.HTTP_403_FORBIDDEN,
             detail="You can only view bids on your own campaigns"
@@ -224,7 +224,7 @@ async def accept_bid(
         )
     
     # Check if user is admin or campaign owner
-    is_admin = is_platform_admin(current_user)
+    is_admin = can(current_user, "marketplace")
     is_owner = bid.campaign.brand_id == current_user.id
 
     if not (is_admin or is_owner):
@@ -282,7 +282,7 @@ async def reject_bid(
         )
     
     # Check if user is admin or campaign owner
-    is_admin = is_platform_admin(current_user)
+    is_admin = can(current_user, "marketplace")
     is_owner = bid.campaign.brand_id == current_user.id
 
     if not (is_admin or is_owner):
@@ -380,7 +380,7 @@ async def update_bid(
             detail="Bid not found"
         )
     
-    is_admin = is_platform_admin(current_user)
+    is_admin = can(current_user, "marketplace")
     is_owner = bid.influencer.user_id == current_user.id
     
     if not (is_admin or is_owner):
@@ -469,7 +469,7 @@ def _bid_to_response(bid: Bid, db: Session) -> dict:
 # ADMIN ENDPOINTS
 # ============================================================================
 
-@router.get("/admin/all", response_model=List[BidResponse])
+@router.get("/admin/all", response_model=List[BidResponse], dependencies=[Depends(require_area("marketplace"))])
 async def get_all_bids_admin(
     status: Optional[str] = Query(None, description="Filter by status"),
     db: Session = Depends(get_db),
@@ -479,11 +479,6 @@ async def get_all_bids_admin(
     Get all bids across the platform (Admin only).
     """
     # Check if user is admin
-    if not is_platform_admin(current_user):
-        raise HTTPException(
-            status_code=http_status.HTTP_403_FORBIDDEN,
-            detail="Admin access required"
-        )
     
     # Build query
     query = db.query(Bid).options(
@@ -509,7 +504,7 @@ async def get_all_bids_admin(
     return [_bid_to_response(bid, db) for bid in bids]
 
 
-@router.patch("/admin/{bid_id}/status", response_model=BidResponse)
+@router.patch("/admin/{bid_id}/status", response_model=BidResponse, dependencies=[Depends(require_area("marketplace"))])
 async def update_bid_status_admin(
     bid_id: str,
     status: str = Query(..., description="New status: accepted, rejected, pending"),
@@ -521,11 +516,6 @@ async def update_bid_status_admin(
     Admins can override bid status for moderation purposes.
     """
     # Check if user is admin
-    if not is_platform_admin(current_user):
-        raise HTTPException(
-            status_code=http_status.HTTP_403_FORBIDDEN,
-            detail="Admin access required"
-        )
     
     # Get the bid
     bid = db.query(Bid).options(

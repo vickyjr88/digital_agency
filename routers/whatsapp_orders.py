@@ -16,6 +16,7 @@ from database.affiliate_models import (
     AffiliateCommission, AffiliateLink, BrandProfile, Order, Product, ProductVariant,
 )
 from database.config import get_db
+from auth.staff import can
 from database.models import User
 from routers.orders import calculate_commission, generate_uuid
 from services import whatsapp_orders as rules
@@ -202,8 +203,7 @@ async def set_whatsapp_order_price(
     owns = db.query(BrandProfile.id).filter(
         BrandProfile.id == order.brand_profile_id, BrandProfile.user_id == current_user.id
     ).first()
-    role = getattr(current_user.role, "value", current_user.role)
-    if not owns and str(role).lower() != "admin":
+    if not owns and not can(current_user, "orders.manage"):
         raise HTTPException(status_code=403, detail="Not authorized to change this order")
     status = getattr(order.status, "value", order.status)
     if order.channel != rules.CHANNEL:

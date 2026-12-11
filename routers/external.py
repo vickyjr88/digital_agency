@@ -7,10 +7,11 @@ from typing import Optional
 import secrets
 
 from database.config import get_db
+from auth.staff import require_area
 from database.models import ExternalService, User
-from auth.dependencies import require_admin_user
 from database.affiliate_models import Product
 from core.minio_service import generate_download_url
+from auth.dependencies import get_current_user
 
 router = APIRouter(prefix="/api/external", tags=["External API"])
 
@@ -67,10 +68,10 @@ async def external_download_product(
         "expires_in": "24 hours"
     }
 
-@router.get("", status_code=status.HTTP_200_OK)
+@router.get("", status_code=status.HTTP_200_OK, dependencies=[Depends(require_area("keys"))])
 async def list_external_services(
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin_user),
+    admin: User = Depends(get_current_user),
 ):
     """The registered applications. Admins only; keys are never sent again, only enough to tell them apart."""
     services = db.query(ExternalService).order_by(ExternalService.created_at.desc()).all()
@@ -80,11 +81,11 @@ async def list_external_services(
         for s in services
     ]
 
-@router.delete("/{service_id}", status_code=status.HTTP_200_OK)
+@router.delete("/{service_id}", status_code=status.HTTP_200_OK, dependencies=[Depends(require_area("keys"))])
 async def delete_external_service(
     service_id: str,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin_user),
+    admin: User = Depends(get_current_user),
 ):
     """
     Delete an external application registration.
@@ -97,11 +98,11 @@ async def delete_external_service(
     db.commit()
     return {"success": True, "message": "Service deleted successfully"}
 
-@router.post("/register-app", status_code=status.HTTP_201_CREATED)
+@router.post("/register-app", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_area("keys"))])
 async def register_external_app(
     name: str,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin_user),
+    admin: User = Depends(get_current_user),
 ):
     """Register an application and generate its access key. Admins only."""
     # Check if app already exists

@@ -7,6 +7,7 @@ from typing import List, Optional
 from datetime import datetime
 
 from database.config import get_db
+from auth.staff import can, require_area
 from database.models import User, UserType
 from database.marketplace_models import (
     Dispute, Campaign, EscrowHold, Wallet, WalletTransaction,
@@ -24,7 +25,7 @@ from schemas.marketplace import (
 from auth.roles import UserType as UserTypeRole
 from auth.decorators import require_user_type
 from database.marketplace_models import Notification, Bid, BidStatusDB
-from auth.dependencies import is_platform_admin
+from auth.dependencies import get_current_user
 
 router = APIRouter(prefix="/disputes", tags=["Disputes"])
 
@@ -43,7 +44,7 @@ async def get_my_disputes(
     Get disputes related to the current user.
     """
     # Get user's campaigns
-    if is_platform_admin(current_user):
+    if can(current_user, "marketplace"):
         query = db.query(Dispute).options(joinedload(Dispute.raiser))
     else:
         # Get campaigns where user is brand
@@ -101,7 +102,7 @@ async def get_dispute(
         raise HTTPException(status_code=404, detail="Dispute not found")
     
     # Verify access
-    if not is_platform_admin(current_user):
+    if not can(current_user, "marketplace"):
         campaign = db.query(Campaign).filter(Campaign.id == dispute.campaign_id).first()
         
         if not campaign:
@@ -223,10 +224,10 @@ async def raise_dispute(
 # ADMIN ENDPOINTS
 # ============================================================================
 
-@router.get("/admin/all", response_model=dict)
+@router.get("/admin/all", response_model=dict, dependencies=[Depends(require_area("marketplace"))])
 async def get_all_disputes(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN)),
+    current_user: User = Depends(get_current_user),
     status_filter: Optional[DisputeStatus] = Query(None, description="Filter by status"),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
@@ -268,11 +269,11 @@ async def get_all_disputes(
     }
 
 
-@router.put("/admin/{dispute_id}/review")
+@router.put("/admin/{dispute_id}/review", dependencies=[Depends(require_area("marketplace"))])
 async def start_review(
     dispute_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """
     Mark a dispute as under review (Admin only).
@@ -293,12 +294,12 @@ async def start_review(
     return {"status": "under_review", "message": "Dispute is now under review"}
 
 
-@router.post("/admin/{dispute_id}/resolve")
+@router.post("/admin/{dispute_id}/resolve", dependencies=[Depends(require_area("marketplace"))])
 async def resolve_dispute(
     dispute_id: str,
     resolution_data: DisputeResolve,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """
     Resolve a dispute (Admin only).
@@ -413,12 +414,12 @@ async def resolve_dispute(
     }
 
 
-@router.post("/admin/{dispute_id}/close")
+@router.post("/admin/{dispute_id}/close", dependencies=[Depends(require_area("marketplace"))])
 async def close_dispute(
     dispute_id: str,
     reason: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """
     Close a dispute without resolution (Admin only).

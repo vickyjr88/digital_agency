@@ -5,19 +5,21 @@ from typing import List, Optional
 from datetime import datetime, timedelta
 
 from database.config import get_db
+from auth.staff import can, require_area
 from database.models import User, Transaction, Content, Brand, PaymentStatus
 from database.marketplace_models import Campaign, InfluencerProfile
 from database.affiliate_models import Product, Order, BrandProfile
 from database.tumanasi_models import TumansiRider
 from auth.decorators import require_user_type, AuthError
 from auth.roles import UserType as UserTypeRole
+from auth.dependencies import get_current_user
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
-@router.get("/dashboard", response_model=dict)
+@router.get("/dashboard", response_model=dict, dependencies=[Depends(require_area("overview"))])
 async def get_analytics_dashboard(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """
     Get comprehensive analytics dashboard data.
@@ -73,7 +75,7 @@ async def get_analytics_dashboard(
         "revenue": {
             "total": total_revenue,
             "this_month": revenue_this_month
-        },
+        } if can(current_user, "money") else None,
         "content": {
             "total": total_content,
             "generated_today": content_today
@@ -99,11 +101,11 @@ async def get_analytics_dashboard(
         }
     }
 
-@router.get("/revenue-chart", response_model=List[dict])
+@router.get("/revenue-chart", response_model=List[dict], dependencies=[Depends(require_area("money"))])
 async def get_revenue_chart(
     days: int = Query(30, ge=7, le=365),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """
     Get revenue over time (daily) for the last N days.
@@ -140,11 +142,11 @@ async def get_revenue_chart(
         
     return chart_data
 
-@router.get("/users-chart", response_model=List[dict])
+@router.get("/users-chart", response_model=List[dict], dependencies=[Depends(require_area("overview"))])
 async def get_users_chart(
     days: int = Query(30, ge=7, le=365),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """
     Get user growth over time (daily) for the last N days.

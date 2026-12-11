@@ -11,6 +11,7 @@ from datetime import datetime
 import logging
 
 from database.config import get_db
+from auth.staff import can
 from database.models import User, UserType, Trend, generate_uuid
 from database.marketplace_models import (
     Campaign, CampaignContent, CampaignContentStatus,
@@ -20,7 +21,6 @@ from schemas.marketplace import VerificationStatus
 from auth.dependencies import get_current_user
 from auth.decorators import require_user_type
 from core.generator import ContentGenerator
-from auth.dependencies import is_platform_admin
 
 router = APIRouter(prefix="/campaign-content", tags=["Campaign Content"])
 
@@ -478,7 +478,7 @@ async def approve_content(
         )
     
     # Verify brand ownership or admin
-    is_admin = is_platform_admin(current_user)
+    is_admin = can(current_user, "marketplace")
     is_owner = content.campaign.brand_id == current_user.id
 
     if not (is_admin or is_owner):

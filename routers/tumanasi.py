@@ -11,6 +11,7 @@ import boto3
 import os
 
 from database.config import get_db
+from auth.staff import can, require_area
 from database.models import User, UserRole
 from database.tumanasi_models import (
     TumansiZone, TumansiDelivery, TumansiRider, TumansiRiderRating,
@@ -262,7 +263,7 @@ def get_delivery(
     # Only allow if owner or rider or admin
     is_owner = delivery.customer_user_id == current_user.id
     is_rider = delivery.rider and delivery.rider.user_id == current_user.id
-    is_admin = current_user.role == UserRole.ADMIN
+    is_admin = can(current_user, "delivery")
     if not (is_owner or is_rider or is_admin):
         raise HTTPException(status_code=403, detail="Not authorised")
     return delivery
@@ -772,15 +773,9 @@ def confirm_cash_payment(
 # 6. ADMIN ENDPOINTS
 # ============================================================================
 
-def require_admin(current_user: User = Depends(get_current_user)):
-    """Dependency: raises 403 if the caller is not an admin."""
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Admin access required")
-    return current_user
 
-
-@router.get("/admin/stats", response_model=TumansiStats)
-def admin_stats(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+@router.get("/admin/stats", response_model=TumansiStats, dependencies=[Depends(require_area("delivery"))])
+def admin_stats(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
 
     total      = db.query(TumansiDelivery).count()
@@ -823,14 +818,14 @@ def admin_stats(db: Session = Depends(get_db), _: User = Depends(require_admin))
     )
 
 
-@router.get("/admin/deliveries", response_model=List[DeliveryListItem])
+@router.get("/admin/deliveries", response_model=List[DeliveryListItem], dependencies=[Depends(require_area("delivery"))])
 def admin_list_deliveries(
     status_filter: Optional[str] = Query(None, alias="status"),
     search:        Optional[str] = Query(None),
     skip:          int           = Query(0, ge=0),
     limit:         int           = Query(50, le=200),
     db:            Session       = Depends(get_db),
-    _:             User          = Depends(require_admin),
+    _:             User          = Depends(get_current_user),
 ):
     q = db.query(TumansiDelivery)
     if status_filter:
@@ -860,11 +855,11 @@ def admin_list_deliveries(
     ) for d in rows]
 
 
-@router.post("/admin/deliveries", response_model=DeliveryResponse, status_code=201)
+@router.post("/admin/deliveries", response_model=DeliveryResponse, status_code=201, dependencies=[Depends(require_area("delivery"))])
 def admin_create_delivery(
     body: DeliveryCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(get_current_user),
 ):
     """
     Admin creates a delivery on behalf of a customer.
@@ -921,12 +916,12 @@ def admin_create_delivery(
     return delivery
 
 
-@router.put("/admin/deliveries/{delivery_id}", response_model=DeliveryResponse)
+@router.put("/admin/deliveries/{delivery_id}", response_model=DeliveryResponse, dependencies=[Depends(require_area("delivery"))])
 def admin_update_delivery(
     delivery_id: str,
     body: AdminDeliveryUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(get_current_user),
 ):
     """
     Admin: freely edit any mutable field on a delivery.
@@ -972,12 +967,12 @@ def admin_update_delivery(
     return delivery
 
 
-@router.put("/admin/deliveries/{delivery_id}/assign")
+@router.put("/admin/deliveries/{delivery_id}/assign", dependencies=[Depends(require_area("delivery"))])
 def admin_assign_rider(
     delivery_id: str,
     body: AdminAssignRider,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(get_current_user),
 ):
     delivery = db.query(TumansiDelivery).filter(TumansiDelivery.id == delivery_id).first()
     if not delivery:
@@ -1000,11 +995,11 @@ def admin_assign_rider(
     return {"success": True, "message": f"Assigned to {rider.full_name}"}
 
 
-@router.get("/admin/riders", response_model=List[RiderResponse])
+@router.get("/admin/riders", response_model=List[RiderResponse], dependencies=[Depends(require_area("delivery"))])
 def admin_list_riders(
     verified: Optional[bool] = Query(None),
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(get_current_user),
 ):
     q = db.query(TumansiRider)
     if verified is not None:
@@ -1012,12 +1007,12 @@ def admin_list_riders(
     return q.order_by(desc(TumansiRider.created_at)).all()
 
 
-@router.put("/admin/riders/{rider_id}/verify")
+@router.put("/admin/riders/{rider_id}/verify", dependencies=[Depends(require_area("delivery"))])
 def admin_verify_rider(
     rider_id: str,
     body: AdminRiderVerify,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(get_current_user),
 ):
     rider = db.query(TumansiRider).filter(TumansiRider.id == rider_id).first()
     if not rider:
@@ -1030,11 +1025,11 @@ def admin_verify_rider(
     return {"success": True, "is_verified": rider.is_verified}
 
 
-@router.post("/admin/riders", response_model=RiderResponse, status_code=201)
+@router.post("/admin/riders", response_model=RiderResponse, status_code=201, dependencies=[Depends(require_area("delivery"))])
 def admin_create_rider(
     body: AdminRiderCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(get_current_user),
 ):
     """
     Admin creates a rider account with a User.
@@ -1081,12 +1076,12 @@ def admin_create_rider(
     return rider
 
 
-@router.put("/admin/riders/{rider_id}/reset-password")
+@router.put("/admin/riders/{rider_id}/reset-password", dependencies=[Depends(require_area("delivery"))])
 def admin_reset_rider_password(
     rider_id: str,
     body: AdminRiderResetPassword,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(get_current_user),
 ):
     """Admin resets a rider's password directly (no email confirmation)."""
     from auth.utils import get_password_hash
@@ -1107,11 +1102,11 @@ def admin_reset_rider_password(
     return {"success": True, "message": f"Password reset for {rider.full_name}"}
 
 
-@router.post("/admin/zones", response_model=ZoneResponse, status_code=201)
+@router.post("/admin/zones", response_model=ZoneResponse, status_code=201, dependencies=[Depends(require_area("delivery"))])
 def admin_create_zone(
     body: AdminZoneCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(get_current_user),
 ):
     zone = TumansiZone(
         id        = str(uuid.uuid4()),
@@ -1125,12 +1120,12 @@ def admin_create_zone(
     return zone
 
 
-@router.put("/admin/zones/{zone_id}", response_model=ZoneResponse)
+@router.put("/admin/zones/{zone_id}", response_model=ZoneResponse, dependencies=[Depends(require_area("delivery"))])
 def admin_update_zone(
     zone_id: str,
     body: AdminZoneUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(get_current_user),
 ):
     zone = db.query(TumansiZone).filter(TumansiZone.id == zone_id).first()
     if not zone:
@@ -1144,11 +1139,11 @@ def admin_update_zone(
     return zone
 
 
-@router.delete("/admin/zones/{zone_id}", status_code=204)
+@router.delete("/admin/zones/{zone_id}", status_code=204, dependencies=[Depends(require_area("delivery"))])
 def admin_delete_zone(
     zone_id: str,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(get_current_user),
 ):
     """Permanently delete a zone. Fails if any deliveries reference it."""
     zone = db.query(TumansiZone).filter(TumansiZone.id == zone_id).first()
@@ -1168,10 +1163,10 @@ def admin_delete_zone(
     db.commit()
 
 
-@router.get("/admin/riders/available")
+@router.get("/admin/riders/available", dependencies=[Depends(require_area("delivery"))])
 def admin_available_riders(
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: User = Depends(get_current_user),
 ):
     """Return all verified, active riders for manual assignment dropdown."""
     riders = db.query(TumansiRider).filter(
@@ -1195,7 +1190,7 @@ def admin_available_riders(
 # EXPENSE TRACKER
 # ============================================================================
 
-@router.get("/admin/expenses", response_model=List[ExpenseResponse])
+@router.get("/admin/expenses", response_model=List[ExpenseResponse], dependencies=[Depends(require_area("money"))])
 def admin_list_expenses(
     category:  Optional[str] = Query(None),
     start_date: Optional[datetime] = Query(None),
@@ -1203,7 +1198,7 @@ def admin_list_expenses(
     skip:      int = Query(0, ge=0),
     limit:     int = Query(50, le=200),
     db:        Session = Depends(get_db),
-    _:         User = Depends(require_admin),
+    _:         User = Depends(get_current_user),
 ):
     """List all expenses with optional filters."""
     q = db.query(TumansiExpense)
@@ -1234,11 +1229,11 @@ def admin_list_expenses(
     ]
 
 
-@router.post("/admin/expenses", response_model=ExpenseResponse, status_code=201)
+@router.post("/admin/expenses", response_model=ExpenseResponse, status_code=201, dependencies=[Depends(require_area("money"))])
 def admin_create_expense(
     body: ExpenseCreate,
     db:   Session = Depends(get_db),
-    user: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
 ):
     """Create a new expense record."""
     expense = TumansiExpense(
@@ -1269,12 +1264,12 @@ def admin_create_expense(
     )
 
 
-@router.put("/admin/expenses/{expense_id}", response_model=ExpenseResponse)
+@router.put("/admin/expenses/{expense_id}", response_model=ExpenseResponse, dependencies=[Depends(require_area("money"))])
 def admin_update_expense(
     expense_id: str,
     body:       ExpenseUpdate,
     db:         Session = Depends(get_db),
-    _:          User = Depends(require_admin),
+    _:          User = Depends(get_current_user),
 ):
     """Update an existing expense."""
     expense = db.query(TumansiExpense).filter(TumansiExpense.id == expense_id).first()
@@ -1311,11 +1306,11 @@ def admin_update_expense(
     )
 
 
-@router.delete("/admin/expenses/{expense_id}")
+@router.delete("/admin/expenses/{expense_id}", dependencies=[Depends(require_area("money"))])
 def admin_delete_expense(
     expense_id: str,
     db:         Session = Depends(get_db),
-    _:          User = Depends(require_admin),
+    _:          User = Depends(get_current_user),
 ):
     """Delete an expense record."""
     expense = db.query(TumansiExpense).filter(TumansiExpense.id == expense_id).first()
@@ -1331,7 +1326,7 @@ def admin_delete_expense(
 # RIDER PAYMENT TRACKER
 # ============================================================================
 
-@router.get("/admin/rider-payments", response_model=List[RiderPaymentResponse])
+@router.get("/admin/rider-payments", response_model=List[RiderPaymentResponse], dependencies=[Depends(require_area("money"))])
 def admin_list_rider_payments(
     rider_id:   Optional[str] = Query(None),
     start_date: Optional[datetime] = Query(None),
@@ -1339,7 +1334,7 @@ def admin_list_rider_payments(
     skip:       int = Query(0, ge=0),
     limit:      int = Query(50, le=200),
     db:         Session = Depends(get_db),
-    _:          User = Depends(require_admin),
+    _:          User = Depends(get_current_user),
 ):
     """List all rider payments with optional filters."""
     q = db.query(TumansiRiderPayment)
@@ -1376,11 +1371,11 @@ def admin_list_rider_payments(
     ]
 
 
-@router.post("/admin/rider-payments", response_model=RiderPaymentResponse, status_code=201)
+@router.post("/admin/rider-payments", response_model=RiderPaymentResponse, status_code=201, dependencies=[Depends(require_area("money"))])
 def admin_create_rider_payment(
     body: RiderPaymentCreate,
     db:   Session = Depends(get_db),
-    user: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
 ):
     """Record a new rider payment."""
     # Verify rider exists
@@ -1427,12 +1422,12 @@ def admin_create_rider_payment(
     )
 
 
-@router.put("/admin/rider-payments/{payment_id}", response_model=RiderPaymentResponse)
+@router.put("/admin/rider-payments/{payment_id}", response_model=RiderPaymentResponse, dependencies=[Depends(require_area("money"))])
 def admin_update_rider_payment(
     payment_id: str,
     body:       RiderPaymentUpdate,
     db:         Session = Depends(get_db),
-    _:          User = Depends(require_admin),
+    _:          User = Depends(get_current_user),
 ):
     """Update an existing rider payment."""
     payment = db.query(TumansiRiderPayment).filter(TumansiRiderPayment.id == payment_id).first()
@@ -1483,11 +1478,11 @@ def admin_update_rider_payment(
     )
 
 
-@router.delete("/admin/rider-payments/{payment_id}")
+@router.delete("/admin/rider-payments/{payment_id}", dependencies=[Depends(require_area("money"))])
 def admin_delete_rider_payment(
     payment_id: str,
     db:         Session = Depends(get_db),
-    _:          User = Depends(require_admin),
+    _:          User = Depends(get_current_user),
 ):
     """Delete a rider payment record."""
     payment = db.query(TumansiRiderPayment).filter(TumansiRiderPayment.id == payment_id).first()

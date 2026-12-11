@@ -8,6 +8,7 @@ from typing import List, Optional
 from datetime import datetime
 
 from database.config import get_db
+from auth.staff import can
 from database.models import User, UserType
 from database.marketplace_models import (
     Review, Campaign, InfluencerProfile,
@@ -19,7 +20,6 @@ from schemas.marketplace import (
 )
 from auth.roles import UserType as UserTypeRole
 from auth.decorators import require_user_type, AuthError
-from auth.dependencies import is_platform_admin
 
 router = APIRouter(prefix="/reviews", tags=["Reviews"])
 
@@ -204,7 +204,7 @@ async def get_campaign_reviews(
     # Verify access
     has_access = (
         campaign.brand_id == current_user.id or
-        is_platform_admin(current_user)
+        can(current_user, "marketplace")
     )
     
     if not has_access:

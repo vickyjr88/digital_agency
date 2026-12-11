@@ -8,11 +8,13 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timedelta
+import logging
 import os
 from dotenv import load_dotenv
 
 # Import database and auth utilities
 from database.config import get_db, init_db, SessionLocal
+from auth.staff import STAFF_ROLES, areas_of, can, is_staff, require_area, role_of
 from database.models import User, Brand, Content, SubscriptionTier, SubscriptionStatus, ContentStatus, UserRole, UserType, Usage, Trend, Transaction, PaymentStatus, generate_uuid, GenerationFailure, ExternalService
 from auth.utils import (
     verify_password,
@@ -63,10 +65,11 @@ from routers.digital_products import router as digital_products_router
 from routers.tumanasi import router as tumanasi_router
 from routers.system_categories import router as system_categories_router
 from routers.external import router as external_router
-from auth.dependencies import is_platform_admin, require_admin_user
 
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Dexter API",
@@ -351,10 +354,6 @@ class LoginRequest(BaseModel):
     username: str
     password: str
 
-class UpdateRequest(BaseModel):
-    row_id: int
-    data: Dict[str, Any]
-
 # Dependency to get current user from JWT token
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
@@ -437,6 +436,8 @@ def register(user_data: UserRegister, db: Session = Depends(get_db)):
                 "email": new_user.email,
                 "name": new_user.name,
                 "user_type": new_user.user_type.value if hasattr(new_user.user_type, 'value') else str(new_user.user_type),
+                "role": role_of(new_user),
+                "areas": areas_of(new_user),
                 "subscription_tier": new_user.subscription_tier.value if hasattr(new_user.subscription_tier, 'value') else str(new_user.subscription_tier),
                 "created_at": new_user.created_at.isoformat() if new_user.created_at else None,
             }
@@ -447,6 +448,8 @@ def register(user_data: UserRegister, db: Session = Depends(get_db)):
             properties={
                 "email": new_user.email,
                 "user_type": new_user.user_type.value if hasattr(new_user.user_type, 'value') else str(new_user.user_type),
+                "role": role_of(new_user),
+                "areas": areas_of(new_user),
                 "subscription_tier": new_user.subscription_tier.value if hasattr(new_user.subscription_tier, 'value') else str(new_user.subscription_tier),
             }
         )
@@ -482,6 +485,8 @@ def login_new(credentials: UserLogin, db: Session = Depends(get_db)):
             properties={
                 "email": user.email,
                 "user_type": user.user_type.value if hasattr(user.user_type, 'value') else str(user.user_type),
+                "role": role_of(user),
+                "areas": areas_of(user),
             }
         )
     except Exception as e:
@@ -511,6 +516,7 @@ def get_current_user_info(current_user: User = Depends(get_current_user), db: Se
         "email": current_user.email,
         "name": current_user.name,
         "role": current_user.role,
+        "areas": areas_of(current_user),
         "user_type": current_user.user_type,
         "subscription_tier": current_user.subscription_tier,
         "subscription_status": current_user.subscription_status,
@@ -883,7 +889,7 @@ def update_profile(
     
     return {"status": "success", "message": "Profile updated"}
 
-@app.get("/api/admin/transactions")
+@app.get("/api/admin/transactions", dependencies=[Depends(require_area("money"))])
 def get_admin_transactions(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -892,8 +898,6 @@ def get_admin_transactions(
     Get all transactions (Admin).
     Mocked for MVP since we don't store transaction logs in DB yet.
     """
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Not authorized")
         
     # In a full systems, query Payment/Transaction table
     return []
@@ -965,7 +969,7 @@ def get_brand(
     Get a specific brand by ID.
     """
     query = db.query(Brand).filter(Brand.id == brand_id)
-    if current_user.role != UserRole.ADMIN:
+    if not can(current_user, "marketplace"):
         query = query.filter(Brand.user_id == current_user.id)
     brand = query.first()
     
@@ -1048,7 +1052,7 @@ def get_brand_content(
     """
     # Verify brand ownership
     query = db.query(Brand).filter(Brand.id == brand_id)
-    if current_user.role != UserRole.ADMIN:
+    if not can(current_user, "marketplace"):
         query = query.filter(Brand.user_id == current_user.id)
     brand = query.first()
     
@@ -1147,7 +1151,7 @@ def get_trends(
         print(f"⚠️ Trends error: {e}")
         return []
 
-@app.post("/api/trends/refresh")
+@app.post("/api/trends/refresh", dependencies=[Depends(require_area("marketplace"))])
 def refresh_trends(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -1155,8 +1159,6 @@ def refresh_trends(
     """
     Trigger a fresh fetch of trends (Admin only).
     """
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Not authorized")
     
     from core.trend_service import TrendService
     service = TrendService(db)
@@ -1175,7 +1177,7 @@ def generate_content_on_demand(
     """
     # 1. Verify Brand Ownership
     query = db.query(Brand).filter(Brand.id == brand_id)
-    if current_user.role != UserRole.ADMIN:
+    if not can(current_user, "marketplace"):
         query = query.filter(Brand.user_id == current_user.id)
     brand = query.first()
     
@@ -1183,7 +1185,7 @@ def generate_content_on_demand(
         raise HTTPException(status_code=404, detail="Brand not found")
 
     # 1.5. Check Monthly Limit (Exempt Admins)
-    if current_user.role != UserRole.ADMIN:
+    if not can(current_user, "marketplace"):
         usage = db.query(Usage).filter(
             Usage.user_id == current_user.id,
             Usage.month == datetime.utcnow().strftime("%Y-%m")
@@ -1283,7 +1285,7 @@ def generate_content_on_demand(
 # LEGACY ENDPOINTS (Backward Compatibility)
 # ============================================================================
 
-@app.get("/api/admin/users")
+@app.get("/api/admin/users", dependencies=[Depends(require_area("users"))])
 def get_all_users(
     search: Optional[str] = None,
     user_type: Optional[str] = None,
@@ -1301,11 +1303,6 @@ def get_all_users(
     """
     from sqlalchemy import or_
     
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized"
-        )
         
     query = db.query(User)
     
@@ -1361,7 +1358,7 @@ class SubscriptionUpdate(BaseModel):
     subscription_status: Optional[str] = None  # ACTIVE, INACTIVE, CANCELLED, EXPIRED
 
 
-@app.put("/api/admin/users/{user_id}/subscription")
+@app.put("/api/admin/users/{user_id}/subscription", dependencies=[Depends(require_area("money"))])
 def update_user_subscription(
     user_id: str,
     update: SubscriptionUpdate,
@@ -1372,11 +1369,6 @@ def update_user_subscription(
     Update user subscription (Admin only).
     Use this to manually upgrade users who paid but weren't upgraded.
     """
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized"
-        )
     
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
@@ -1424,7 +1416,7 @@ def update_user_subscription(
     }
 
 
-@app.get("/api/admin/users/{user_id}/transactions")
+@app.get("/api/admin/users/{user_id}/transactions", dependencies=[Depends(require_area("money"))])
 def get_admin_user_transactions(
     user_id: str,
     current_user: User = Depends(get_current_user),
@@ -1433,11 +1425,6 @@ def get_admin_user_transactions(
     """
     Get all transactions for a specific user (Admin only).
     """
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized"
-        )
     
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
@@ -1487,8 +1474,8 @@ def login_legacy(creds: LoginRequest):
         return {"status": "success", "token": "fake-jwt-token-for-demo"}
     raise HTTPException(status_code=401, detail="Invalid credentials")
 
-@app.get("/api/content")
-def get_content_legacy(admin: User = Depends(require_admin_user)):
+@app.get("/api/content", dependencies=[Depends(require_area("keys"))])
+def get_content_legacy(admin: User = Depends(get_current_user)):
     """
     Legacy endpoint - returns Google Sheets data.
     """
@@ -1496,27 +1483,15 @@ def get_content_legacy(admin: User = Depends(require_admin_user)):
     data = handler.get_all_content()
     return data
 
-@app.put("/api/content/{row_id}")
-def update_content_legacy(row_id: int, update: UpdateRequest, admin: User = Depends(require_admin_user)):
-    """
-    Legacy endpoint - updates Google Sheets.
-    """
-    handler = SheetsHandler()
-    success = handler.update_content(row_id, update.data)
-    if success:
-        return {"status": "success"}
-    raise HTTPException(status_code=500, detail="Failed to update content")
-
+# ============================================================================
 # ADMIN STATISTICS ENDPOINTS
 # ============================================================================
 
-@app.get("/api/admin/stats")
+@app.get("/api/admin/stats", dependencies=[Depends(require_area("overview"))])
 def get_admin_stats(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Not authorized")
     
     # Financial Stats
     total_revenue_amount = db.query(func.sum(Transaction.amount)).filter(Transaction.status == PaymentStatus.SUCCESS).scalar() or 0
@@ -1632,6 +1607,13 @@ def get_admin_stats(
         "External Services": db.query(ExternalService).count()
     }
 
+    if not can(current_user, "money"):
+        total_revenue_amount, recent_transactions_data = None, []
+        for label in ("Transactions", "Wallets", "Wallet Transactions"):
+            model_counts.pop(label, None)
+    if not can(current_user, "keys"):
+        model_counts.pop("External Services", None)
+
     return {
         "revenue": {
             "total": total_revenue_amount,
@@ -1647,7 +1629,7 @@ def get_admin_stats(
         "model_counts": model_counts
     }
 
-@app.get("/api/admin/orders")
+@app.get("/api/admin/orders", dependencies=[Depends(require_area("money"))])
 def get_admin_orders(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
@@ -1655,8 +1637,6 @@ def get_admin_orders(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if not is_platform_admin(current_user):
-        raise HTTPException(status_code=403, detail="Not authorized")
     
     query = db.query(Transaction).join(User)
     
@@ -1694,13 +1674,11 @@ def get_admin_orders(
         "total_pages": (total + limit - 1) // limit
     }
 
-@app.get("/api/admin/latest")
+@app.get("/api/admin/latest", dependencies=[Depends(require_area("overview"))])
 def get_admin_latest(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Not authorized")
         
     latest_users = db.query(User).order_by(User.created_at.desc()).limit(5).all()
     latest_brands = db.query(Brand).order_by(Brand.created_at.desc()).limit(5).all()
@@ -1714,13 +1692,11 @@ def get_admin_latest(
         "content": latest_content
     }
 
-@app.get("/api/admin/brands")
+@app.get("/api/admin/brands", dependencies=[Depends(require_area("users"))])
 def get_all_brands_admin(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Not authorized")
         
     # Join Brand with User to get owner details
     brands = db.query(Brand).join(User).all()
@@ -1742,14 +1718,12 @@ def get_all_brands_admin(
         
     return result
 
-@app.get("/api/admin/users/{user_id}")
+@app.get("/api/admin/users/{user_id}", dependencies=[Depends(require_area("users"))])
 def get_admin_user_details(
     user_id: str,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Not authorized")
         
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
@@ -1782,18 +1756,47 @@ def get_admin_user_details(
         ]
     }
 
-@app.delete("/api/admin/users/{user_id}")
+class RoleUpdate(BaseModel):
+    role: str
+
+
+@app.put("/api/admin/users/{user_id}/role", dependencies=[Depends(require_area("team"))])
+def set_user_role(
+    user_id: str,
+    update: RoleUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Put someone on the team, change what they look after, or take them off. Owners only."""
+    if update.role not in STAFF_ROLES + ("user",):
+        raise HTTPException(status_code=400, detail="Role must be user, operations, finance or admin")
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.id == current_user.id:
+        # also means there is always at least one owner left
+        raise HTTPException(status_code=400, detail="Ask another owner to change your own role")
+    before = role_of(user)
+    user.role = UserRole(update.role)
+    db.commit()
+    logger.warning(f"Role change: user {user.id} from {before} to {update.role} by {current_user.id}")
+    return {"id": user.id, "role": update.role}
+
+
+@app.delete("/api/admin/users/{user_id}", dependencies=[Depends(require_area("users.manage"))])
 def delete_admin_user(
     user_id: str,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Not authorized")
         
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    if user.id == current_user.id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own account")
+    if is_staff(user) and not can(current_user, "team"):
+        raise HTTPException(status_code=403, detail="Only an owner can remove a staff account")
         
     # User's relationships defined with cascade="all, delete-orphan" will be deleted
     # Verify/Delete manual dependent records from additional modules that are not direct SQLAlchemy relationships on the User model
@@ -1812,7 +1815,7 @@ def delete_admin_user(
     
     return {"message": "User deleted successfully", "id": user_id}
 
-@app.get("/api/admin/failures")
+@app.get("/api/admin/failures", dependencies=[Depends(require_area("marketplace"))])
 def get_generation_failures(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -1820,13 +1823,11 @@ def get_generation_failures(
     """
     Get generation failures (Admin only).
     """
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Not authorized")
         
     failures = db.query(GenerationFailure).order_by(GenerationFailure.timestamp.desc()).limit(100).all()
     return failures
 
-@app.get("/api/admin/content")
+@app.get("/api/admin/content", dependencies=[Depends(require_area("marketplace"))])
 def get_all_content_admin(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -1834,8 +1835,6 @@ def get_all_content_admin(
     """
     Get all content items (Admin only).
     """
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Not authorized")
         
     content = db.query(Content).order_by(Content.generated_at.desc()).limit(100).all()
     return content

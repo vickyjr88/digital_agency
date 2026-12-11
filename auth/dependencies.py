@@ -78,9 +78,14 @@ async def require_admin_user(current_user: User = Depends(get_current_user)) -> 
     return current_user
 
 
+def is_order_staff(user) -> bool:
+    from auth.staff import can  # staff.py imports this module
+    return can(user, "orders")
+
+
 def require_own_email(user: User, email: str) -> None:
     """Someone else's purchases are not looked up by typing their address."""
-    if not is_platform_admin(user) and (email or "").strip().lower() != (user.email or "").lower():
+    if not is_order_staff(user) and (email or "").strip().lower() != (user.email or "").lower():
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only look up your own purchases")
 
 

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from database.config import get_db
+from auth.staff import require_area
 from database.models import User, UserType
 from database.marketplace_models import (
     Wallet, WalletTransaction, EscrowHold, PaymentMethod,
@@ -31,6 +32,7 @@ from core.paystack_service import PaystackService
 router = APIRouter(prefix="/wallet", tags=["Wallet"])
 
 from config.app_config import PLATFORM_FEE_PERCENT, MIN_WITHDRAWAL_AMOUNT_CENTS
+from auth.dependencies import get_current_user
 
 
 # ============================================================================
@@ -385,12 +387,12 @@ async def get_escrow_holds(
 # ADMIN ENDPOINTS
 # ============================================================================
 
-@router.get("/admin/transactions", response_model=dict)
+@router.get("/admin/transactions", response_model=dict, dependencies=[Depends(require_area("money"))])
 async def get_all_transactions_admin(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """Get all transactions for admin dashboard."""
     query = db.query(WalletTransaction)
@@ -423,10 +425,10 @@ async def get_all_transactions_admin(
         }
     }
 
-@router.get("/admin/pending-withdrawals")
+@router.get("/admin/pending-withdrawals", dependencies=[Depends(require_area("money"))])
 async def get_pending_withdrawals(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """
     Get all pending withdrawal requests (Admin only).
@@ -456,12 +458,12 @@ async def get_pending_withdrawals(
     return {"pending_withdrawals": result, "total": len(result)}
 
 
-@router.post("/admin/process-withdrawal/{transaction_id}")
+@router.post("/admin/process-withdrawal/{transaction_id}", dependencies=[Depends(require_area("money"))])
 async def process_withdrawal(
     transaction_id: str,
     action: str = Query(..., description="approve or reject"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """
     Process a withdrawal request (Admin only).
@@ -520,11 +522,11 @@ async def process_withdrawal(
     raise HTTPException(status_code=400, detail="Action must be 'approve' or 'reject'")
 
 
-@router.post("/admin/fund-wallet")
+@router.post("/admin/fund-wallet", dependencies=[Depends(require_area("money"))])
 async def manual_fund_wallet(
     request: ManualFundRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN))
+    current_user: User = Depends(get_current_user)
 ):
     """
     Manually fund a user's wallet (Admin only).
@@ -590,12 +592,12 @@ async def manual_fund_wallet(
     }
 
 
-@router.get("/admin/transactions")
+@router.get("/admin/transactions", dependencies=[Depends(require_area("money"))])
 async def get_all_transactions_admin(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     type: Optional[str] = None,
-    current_user: User = Depends(require_user_type(UserTypeRole.ADMIN)),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """

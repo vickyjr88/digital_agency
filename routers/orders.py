@@ -36,6 +36,7 @@ from schemas.affiliate import (
     SuccessResponse
 )
 from database.config import get_db
+from auth.staff import can, require_area
 from auth.dependencies import get_current_user, require_own_email
 
 from services.whatsapp_orders import check_status_change, deduct_stock_on_completion
@@ -867,7 +868,7 @@ async def get_influencer_orders(
 # ADMIN ENDPOINTS (must be before /{order_id} to avoid path conflicts)
 # ============================================================================
 
-@router.get("/admin/all")
+@router.get("/admin/all", dependencies=[Depends(require_area("orders"))])
 async def admin_get_all_orders(
     status_filter: Optional[str] = None,
     search: Optional[str] = None,
@@ -880,9 +881,6 @@ async def admin_get_all_orders(
     from sqlalchemy import or_
 
     # Check admin
-    role_val = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
-    if role_val.lower() != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required")
 
     query = db.query(Order).options(
         joinedload(Order.product)
@@ -936,7 +934,7 @@ async def admin_get_all_orders(
     }
 
 
-@router.put("/admin/{order_id}/status")
+@router.put("/admin/{order_id}/status", dependencies=[Depends(require_area("orders.manage"))])
 async def admin_update_order_status(
     order_id: str,
     status_update: OrderUpdateStatus,
@@ -944,9 +942,6 @@ async def admin_update_order_status(
     current_user: User = Depends(get_current_user)
 ):
     """Admin: Update any order's status."""
-    role_val = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
-    if role_val.lower() != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required")
 
     order = db.query(Order).filter(Order.id == order_id).first()
     if not order:
@@ -971,16 +966,13 @@ async def admin_update_order_status(
     return {"success": True, "message": f"Order status updated to {status_update.status}"}
 
 
-@router.get("/admin/{order_id}/download")
+@router.get("/admin/{order_id}/download", dependencies=[Depends(require_area("orders.manage"))])
 async def admin_download_digital_product(
     order_id: str,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """Admin: Download digital product file for verification."""
-    role_val = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
-    if role_val.lower() != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required")
 
     order = db.query(Order).options(joinedload(Order.product)).filter(Order.id == order_id).first()
     if not order:
@@ -1030,7 +1022,7 @@ async def get_order_details(
     is_brand = order.brand_profile_id in owned_profile_ids(db, current_user)
     is_influencer = influencer and order.attributed_influencer_id == influencer.id
 
-    if not (is_brand or is_influencer or current_user.role == UserRole.ADMIN):
+    if not (is_brand or is_influencer or can(current_user, "orders")):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to view this order"

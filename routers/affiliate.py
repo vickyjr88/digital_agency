@@ -26,6 +26,7 @@ from schemas.affiliate import (
 )
 
 from database.config import get_db
+from auth.staff import can
 from auth.dependencies import get_current_user
 from core.minio_service import sign_url
 
@@ -234,7 +235,7 @@ async def review_affiliate_application(
     """
     # Check if user is admin
     role_val = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
-    is_admin = role_val.lower() == "admin"
+    is_admin = can(current_user, "marketplace")
 
     if not is_admin:
         # Get brand profile
@@ -600,7 +601,7 @@ async def get_pending_approvals(
     """
     # Check if user is admin
     role_val = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
-    is_admin = role_val.lower() == "admin"
+    is_admin = can(current_user, "marketplace")
 
     if is_admin:
         # Admin gets ALL pending approvals
