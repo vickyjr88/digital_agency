@@ -1577,13 +1577,13 @@ def get_admin_stats(
         total_campaigns = total_packages = total_bids = total_disputes = 0
 
     try:
-        from database.affiliate_models import Product, Order, BrandProfile, AffiliateProfile
+        from database.affiliate_models import Product, Order, BrandProfile, AffiliateLink
         total_products = db.query(Product).count()
         total_orders = db.query(Order).count()
         total_brand_profiles = db.query(BrandProfile).count()
-        total_affiliate_profiles = db.query(AffiliateProfile).count()
+        total_affiliate_links = db.query(AffiliateLink).count()
     except:
-        total_products = total_orders = total_brand_profiles = total_affiliate_profiles = 0
+        total_products = total_orders = total_brand_profiles = total_affiliate_links = 0
 
     try:
         from database.tumanasi_models import TumansiRider
@@ -1606,7 +1606,7 @@ def get_admin_stats(
         "Products": total_products,
         "Orders": total_orders,
         "Brand Profiles": total_brand_profiles,
-        "Affiliate Profiles": total_affiliate_profiles,
+        "Affiliate Links": total_affiliate_links,
         "Logistics Riders": total_riders,
         "Generation Failures": db.query(GenerationFailure).count(),
         "External Services": db.query(ExternalService).count()

@@ -144,3 +144,9 @@ def test_the_team_list_shows_staff_only(team):
     team.login("boss")
     listed = team.client.get("/api/admin/users", params={"role": "staff"}).json()
     assert sorted(u["id"] for u in listed["users"]) == ["boss", "money", "ops"]
+
+
+def test_the_dashboard_counts_the_shop(team):
+    team.login("boss")
+    counts = team.client.get("/api/admin/stats").json()["model_counts"]
+    assert counts["Products"] > 0 and counts["Brand Profiles"] > 0
