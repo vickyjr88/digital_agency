@@ -596,7 +596,7 @@ class BidResponse(BaseModel):
     deliverables_count: int
     platform: Optional[str]
     content_type: Optional[str]
-    timeline_days: int
+    timeline_days: Optional[int] = None  # the column allows it to be empty
     proposal: Optional[str]
     status: str
     accepted_at: Optional[datetime]
