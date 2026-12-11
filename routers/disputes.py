@@ -24,6 +24,7 @@ from schemas.marketplace import (
 from auth.roles import UserType as UserTypeRole
 from auth.decorators import require_user_type
 from database.marketplace_models import Notification, Bid, BidStatusDB
+from auth.dependencies import is_platform_admin
 
 router = APIRouter(prefix="/disputes", tags=["Disputes"])
 
@@ -42,7 +43,7 @@ async def get_my_disputes(
     Get disputes related to the current user.
     """
     # Get user's campaigns
-    if current_user.user_type == UserType.ADMIN:
+    if is_platform_admin(current_user):
         query = db.query(Dispute).options(joinedload(Dispute.raiser))
     else:
         # Get campaigns where user is brand
@@ -100,7 +101,7 @@ async def get_dispute(
         raise HTTPException(status_code=404, detail="Dispute not found")
     
     # Verify access
-    if current_user.user_type != UserType.ADMIN:
+    if not is_platform_admin(current_user):
         campaign = db.query(Campaign).filter(Campaign.id == dispute.campaign_id).first()
         
         if not campaign:

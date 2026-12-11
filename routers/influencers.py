@@ -21,6 +21,7 @@ from schemas.marketplace import (
 )
 from auth.roles import UserType as UserTypeRole
 from auth.decorators import require_user_type, require_permission, AuthError
+from auth.dependencies import is_platform_admin
 
 router = APIRouter(prefix="/influencers", tags=["Influencers"])
 
@@ -84,7 +85,7 @@ async def onboard_as_influencer(
     db.add(profile)
     
     # Update user type to influencer (if not admin)
-    if current_user.user_type != UserType.ADMIN:
+    if not is_platform_admin(current_user):
         current_user.user_type = UserType.INFLUENCER
     
     db.commit()

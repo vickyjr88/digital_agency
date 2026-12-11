@@ -71,11 +71,7 @@ async def create_campaign(
             raise HTTPException(status_code=404, detail="Brand not found")
         
         # Check ownership (unless admin)
-        is_admin = False
-        if hasattr(current_user, 'user_type'):
-             # Handle both string "admin" and Enum UserTypeRole.ADMIN
-             if current_user.user_type == UserTypeRole.ADMIN or str(current_user.user_type).lower() == 'admin':
-                 is_admin = True
+        is_admin = is_platform_admin(current_user)
         
         if not is_admin and brand_entity.user_id != current_user.id:
             raise HTTPException(status_code=403, detail="You can only create campaigns for brands you own.")
@@ -202,12 +198,7 @@ async def list_campaigns(
         # Handle User Role filters for merged accounts
         user_type = current_user.user_type
         
-        # Check legacy admin roll
-        is_admin = False
-        if hasattr(current_user, 'role') and str(current_user.role).lower() == "admin":
-            is_admin = True
-        elif hasattr(current_user, 'user_type') and str(current_user.user_type).lower() == "admin":
-            is_admin = True
+        is_admin = is_platform_admin(current_user)
 
         if is_admin and not role:
             # Admin can see all campaigns (no filter)
@@ -636,6 +627,7 @@ async def mark_published(
 from typing import Optional
 from fastapi import Query
 from database.marketplace_models import Bid, BidStatusDB, Dispute, DisputeStatusDB
+from auth.dependencies import is_platform_admin
 
 @router.post("/{campaign_id}/complete")
 async def complete_campaign(
@@ -787,7 +779,7 @@ def _get_campaign_for_influencer(campaign_id: str, user: User, db: Session) -> C
         InfluencerProfile.user_id == user.id
     ).first()
     
-    if not profile and user.user_type != UserType.ADMIN:
+    if not profile and not is_platform_admin(user):
         raise HTTPException(status_code=403, detail="Influencer profile required")
     
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
@@ -807,7 +799,7 @@ def _get_campaign_for_influencer(campaign_id: str, user: User, db: Session) -> C
         if accepted_bid:
             has_accepted_bid = True
             
-    if user.user_type != UserType.ADMIN and campaign.influencer_id != profile.id and not has_accepted_bid:
+    if not is_platform_admin(user) and campaign.influencer_id != profile.id and not has_accepted_bid:
         raise HTTPException(status_code=403, detail="Access denied")
     
     return campaign
@@ -838,7 +830,7 @@ def _get_campaign_for_brand(campaign_id: str, user: User, db: Session) -> Campai
 
 def _can_access_campaign(user: User, campaign: Campaign, db: Session) -> bool:
     """Check if user can access campaign."""
-    if user.user_type == UserType.ADMIN:
+    if is_platform_admin(user):
         return True
     
     if campaign.brand_id == user.id:

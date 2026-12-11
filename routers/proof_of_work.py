@@ -28,6 +28,7 @@ from auth.dependencies import get_current_user
 router = APIRouter(prefix="/proof-of-work", tags=["Proof of Work"])
 
 from config.app_config import PLATFORM_FEE_PERCENT, MIN_WITHDRAWAL_AMOUNT_CENTS
+from auth.dependencies import is_platform_admin
 
 
 # ============================================================================
@@ -370,7 +371,7 @@ async def review_proof_of_work(
         )
     
     # Verify brand owns the campaign or is admin
-    is_admin = current_user.user_type == UserType.ADMIN
+    is_admin = is_platform_admin(current_user)
     is_owner = proof.campaign and proof.campaign.brand_id == current_user.id
 
     if not (is_admin or is_owner):

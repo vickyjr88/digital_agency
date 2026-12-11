@@ -73,6 +73,7 @@ def test_owner_sees_orders_of_every_store(env):
 
 def test_empty_email_lookup_returns_nothing(env):
     checkout(env, item("priced"))
+    env.login("owner")
     assert env.client.get("/api/orders/my-orders", params={"email": ""}).json() == []
 
 

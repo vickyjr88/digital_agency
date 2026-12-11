@@ -63,6 +63,7 @@ from routers.digital_products import router as digital_products_router
 from routers.tumanasi import router as tumanasi_router
 from routers.system_categories import router as system_categories_router
 from routers.external import router as external_router
+from auth.dependencies import is_platform_admin, require_admin_user
 
 
 load_dotenv()
@@ -287,6 +288,13 @@ class UserRegister(BaseModel):
     password: str
     name: str
     user_type: Optional[str] = "brand" # brand or influencer
+
+    @validator('user_type')
+    def only_public_account_types(cls, v):
+        value = (v or "brand").lower()
+        if value not in ("brand", "influencer"):
+            raise ValueError("Account type must be brand or influencer")
+        return value
     
     @validator('password')
     def password_strength(cls, v):
@@ -602,6 +610,12 @@ def verify_payment(
             metadata = verification["data"]["metadata"]
             plan_id = metadata.get("plan_id")
             
+            plan = PaystackService.get_plan_details(plan_id) if plan_id else None
+            paid = int(verification["data"].get("amount") or 0)
+            if plan_id and (str(metadata.get("user_id")) != str(current_user.id) or not plan or paid < plan["amount"]
+                            or (verification["data"].get("currency") or "").upper() != "KES"):
+                raise HTTPException(status_code=400, detail="This payment does not match your account and plan")
+
             if plan_id:
                 # Map plan_id to SubscriptionTier
                 tier_map = {
@@ -618,7 +632,11 @@ def verify_payment(
                     
                     # Handle Day Pass Expiry (24 hours)
                     if plan_id == "day_pass":
-                         current_user.trial_ends_at = datetime.utcnow() + timedelta(days=1)
+                         # Counted from when it was bought, so checking the same payment again adds nothing.
+                         bought = db.query(Transaction).filter(Transaction.reference == reference,
+                                                               Transaction.user_id == current_user.id).first()
+                         start = bought.created_at if bought and bought.created_at else datetime.utcnow()
+                         current_user.trial_ends_at = start + timedelta(days=1)
                     
                     # Here we would ideally store the Paystack customer/sub codes too
                     db.commit()
@@ -627,6 +645,8 @@ def verify_payment(
         else:
              return {"status": "success", "data": verification["data"]}
         
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"Verification Error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -851,7 +871,12 @@ def update_profile(
         current_user.password_hash = get_password_hash(user_data.password)
 
     if user_data.user_type:
-        current_user.user_type = user_data.user_type
+        wanted = user_data.user_type.lower()
+        held = str(getattr(current_user.user_type, "value", current_user.user_type) or "").lower()
+        if wanted != held:  # screens send the current type back; only a change needs checking
+            if wanted not in ("brand", "influencer"):
+                raise HTTPException(status_code=403, detail="Account type must be brand or influencer")
+            current_user.user_type = UserType(wanted)
         
     db.commit()
     db.refresh(current_user)
@@ -1463,7 +1488,7 @@ def login_legacy(creds: LoginRequest):
     raise HTTPException(status_code=401, detail="Invalid credentials")
 
 @app.get("/api/content")
-def get_content_legacy():
+def get_content_legacy(admin: User = Depends(require_admin_user)):
     """
     Legacy endpoint - returns Google Sheets data.
     """
@@ -1472,7 +1497,7 @@ def get_content_legacy():
     return data
 
 @app.put("/api/content/{row_id}")
-def update_content_legacy(row_id: int, update: UpdateRequest):
+def update_content_legacy(row_id: int, update: UpdateRequest, admin: User = Depends(require_admin_user)):
     """
     Legacy endpoint - updates Google Sheets.
     """
@@ -1630,7 +1655,7 @@ def get_admin_orders(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if current_user.role != UserRole.ADMIN and current_user.user_type != UserType.ADMIN:
+    if not is_platform_admin(current_user):
         raise HTTPException(status_code=403, detail="Not authorized")
     
     query = db.query(Transaction).join(User)

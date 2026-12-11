@@ -20,6 +20,7 @@ from schemas.marketplace import VerificationStatus
 from auth.dependencies import get_current_user
 from auth.decorators import require_user_type
 from core.generator import ContentGenerator
+from auth.dependencies import is_platform_admin
 
 router = APIRouter(prefix="/campaign-content", tags=["Campaign Content"])
 
@@ -477,7 +478,7 @@ async def approve_content(
         )
     
     # Verify brand ownership or admin
-    is_admin = current_user.user_type == UserType.ADMIN
+    is_admin = is_platform_admin(current_user)
     is_owner = content.campaign.brand_id == current_user.id
 
     if not (is_admin or is_owner):

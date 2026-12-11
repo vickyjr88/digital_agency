@@ -7,7 +7,8 @@ from typing import Optional
 import secrets
 
 from database.config import get_db
-from database.models import ExternalService
+from database.models import ExternalService, User
+from auth.dependencies import require_admin_user
 from database.affiliate_models import Product
 from core.minio_service import generate_download_url
 
@@ -68,19 +69,22 @@ async def external_download_product(
 
 @router.get("", status_code=status.HTTP_200_OK)
 async def list_external_services(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin_user),
 ):
-    """
-    List all external applications registered in the system.
-    Note: In a real scenario, this should be restricted to admins.
-    """
+    """The registered applications. Admins only; keys are never sent again, only enough to tell them apart."""
     services = db.query(ExternalService).order_by(ExternalService.created_at.desc()).all()
-    return services
+    return [
+        {"id": s.id, "name": s.name, "is_active": s.is_active, "created_at": s.created_at,
+         "key_hint": f"{s.api_key[:7]}…{s.api_key[-4:]}"}
+        for s in services
+    ]
 
 @router.delete("/{service_id}", status_code=status.HTTP_200_OK)
 async def delete_external_service(
     service_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin_user),
 ):
     """
     Delete an external application registration.
@@ -96,12 +100,10 @@ async def delete_external_service(
 @router.post("/register-app", status_code=status.HTTP_201_CREATED)
 async def register_external_app(
     name: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin_user),
 ):
-    """
-    Register a new external application and generate an access key.
-    Note: In a real scenario, this should be restricted to admins.
-    """
+    """Register an application and generate its access key. Admins only."""
     # Check if app already exists
     existing = db.query(ExternalService).filter(ExternalService.name == name).first()
     if existing:

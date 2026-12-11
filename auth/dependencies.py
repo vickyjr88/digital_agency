@@ -65,6 +65,25 @@ async def get_current_user(
     return user
 
 
+def is_platform_admin(user) -> bool:
+    """Platform admin means role=admin. `user_type` says what kind of account it is and is chosen by the user,
+    so it never grants anything."""
+    role = getattr(user, "role", None)
+    return str(getattr(role, "value", role) or "").lower() == "admin"
+
+
+async def require_admin_user(current_user: User = Depends(get_current_user)) -> User:
+    if not is_platform_admin(current_user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+    return current_user
+
+
+def require_own_email(user: User, email: str) -> None:
+    """Someone else's purchases are not looked up by typing their address."""
+    if not is_platform_admin(user) and (email or "").strip().lower() != (user.email or "").lower():
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only look up your own purchases")
+
+
 security_optional = HTTPBearer(auto_error=False)
 
 

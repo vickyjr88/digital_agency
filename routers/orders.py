@@ -36,7 +36,7 @@ from schemas.affiliate import (
     SuccessResponse
 )
 from database.config import get_db
-from auth.dependencies import get_current_user
+from auth.dependencies import get_current_user, require_own_email
 
 from services.whatsapp_orders import check_status_change, deduct_stock_on_completion
 
@@ -223,6 +223,9 @@ async def place_order(
             detail="Product not found or not available"
         )
     reject_unpriced(product)
+    if product.is_digital:
+        # A digital file is handed over only after verify-payment has seen the money.
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Digital products are paid for at checkout")
 
     # Get variant if specified
     variant = None
@@ -271,10 +274,6 @@ async def place_order(
     # Generate order number
     order_number = generate_order_number()
 
-    # Digital products are auto-fulfilled on order placement
-    initial_status = "fulfilled" if product.is_digital else "pending"
-    now = datetime.utcnow()
-
     # Create order
     new_order = Order(
         id=generate_uuid(),
@@ -294,8 +293,7 @@ async def place_order(
         total_amount=total_amount,
         currency=product.currency,
         **commission_info,
-        status=initial_status,
-        fulfilled_at=now if product.is_digital else None,
+        status="pending",
     )
 
     db.add(new_order)
@@ -351,42 +349,6 @@ async def place_order(
     try:
         db.commit()
         db.refresh(new_order)
-
-        # === DIGITAL PRODUCT AUTO-FULFILLMENT ===
-        if product.is_digital:
-            # Auto-pay commission immediately for digital products
-            if attributed_influencer_id:
-                commission = db.query(AffiliateCommission).filter(
-                    AffiliateCommission.order_id == new_order.id,
-                    AffiliateCommission.status == "pending"
-                ).first()
-                if commission:
-                    pay_commission(db, new_order, commission, now)
-                    db.commit()
-
-            # Return response with access token for digital products
-            response_data = OrderResponse.from_orm(new_order)
-            response_data.brand_contact = BrandContactInfo(
-                whatsapp_number=product.brand_profile.whatsapp_number,
-                business_location=product.brand_profile.business_location,
-                business_hours=product.brand_profile.business_hours,
-                preferred_contact_method=product.brand_profile.preferred_contact_method,
-                phone_number=product.brand_profile.phone_number,
-                business_email=product.brand_profile.business_email,
-                website_url=product.brand_profile.website_url,
-                instagram_handle=product.brand_profile.instagram_handle,
-                facebook_page=product.brand_profile.facebook_page
-            )
-            
-            # Include presigned download URL
-            if product.digital_file_key:
-                try:
-                    response_data.download_url = generate_download_url(product.digital_file_key)
-                    response_data.download_file_name = product.digital_file_name
-                except Exception:
-                    pass
-            
-            return response_data
 
         # === PHYSICAL PRODUCT - Return brand contact info ===
         # Prepare response with brand contact from the joined brand_profile
@@ -645,7 +607,18 @@ async def verify_order_payment(
         # Calculate pricing
         unit_price = variant.price if (variant and variant.price) else product.price
         quantity = int(metadata.get("quantity", 1))
-        total_amount = unit_price * quantity
+        total_amount = unit_price * quantity if unit_price is not None else None
+
+        # The reference only proves that *a* payment happened. Anyone holding the public Paystack key can make a
+        # small one carrying this product's id, so the amount and currency have to match too.
+        paid = int(data.get("amount") or 0)
+        paid_in = (data.get("currency") or "").upper()
+        if (total_amount is None or quantity < 1 or paid < int(round(float(total_amount) * 100))
+                or paid_in != (product.currency or "KES").upper()):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The amount paid does not match this order"
+            )
 
         # Attribution - check affiliate code
         attributed_influencer_id = None
@@ -830,14 +803,13 @@ async def verify_order_payment(
 @router.get("/my-orders", response_model=List[OrderResponse])
 async def get_my_orders_as_customer(
     email: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    """
-    Get orders by customer email (public endpoint).
-    Customer can track their orders.
-    """
+    """A signed-in customer's orders, by their own email address."""
     if not email.strip():
         return []
+    require_own_email(current_user, email)
 
     orders = db.query(Order).filter(
         Order.customer_email == email

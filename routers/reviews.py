@@ -19,6 +19,7 @@ from schemas.marketplace import (
 )
 from auth.roles import UserType as UserTypeRole
 from auth.decorators import require_user_type, AuthError
+from auth.dependencies import is_platform_admin
 
 router = APIRouter(prefix="/reviews", tags=["Reviews"])
 
@@ -203,7 +204,7 @@ async def get_campaign_reviews(
     # Verify access
     has_access = (
         campaign.brand_id == current_user.id or
-        current_user.user_type == UserType.ADMIN
+        is_platform_admin(current_user)
     )
     
     if not has_access:

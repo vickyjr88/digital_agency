@@ -125,8 +125,8 @@ async def validation_exception_handler(request: Request, exc):
             error_message="Validation error",
             user_id=user_id,
             context={
-                "validation_errors": exc.errors(),
-                "body": str(exc.body) if hasattr(exc, 'body') else None,
+                # Where and what was wrong, never what was sent: a rejected sign-up holds a password.
+                "validation_errors": [{"loc": e.get("loc"), "msg": e.get("msg")} for e in exc.errors()],
             }
         )
     except Exception as capture_error:
@@ -134,5 +134,6 @@ async def validation_exception_handler(request: Request, exc):
 
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": exc.errors()}
+        # The error context can hold exception objects (not serialisable) and the input itself.
+        content={"detail": [{k: e.get(k) for k in ("type", "loc", "msg")} for e in exc.errors()]}
     )

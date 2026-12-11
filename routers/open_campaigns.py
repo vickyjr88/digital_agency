@@ -22,6 +22,7 @@ from auth.dependencies import get_current_user, get_optional_current_user
 from auth.decorators import require_user_type
 from auth.roles import UserType
 from core.posthog_service import capture_exception, track_event
+from auth.dependencies import is_platform_admin
 
 router = APIRouter(prefix="/open-campaigns", tags=["Open Campaigns"])
 MIN_CAMPAIGN_BUDGET = 1000  # Minimum budget in cents (10 KES)
@@ -317,7 +318,7 @@ async def get_open_campaign(
         raise HTTPException(status_code=404, detail="Campaign not found")
     
     # Check if user is admin or owner
-    is_admin = current_user and current_user.user_type == UserType.ADMIN
+    is_admin = current_user and is_platform_admin(current_user)
     is_owner = current_user and campaign.brand_id == current_user.id
     
     # Public access for OPEN campaigns

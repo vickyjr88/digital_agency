@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from database.config import get_db
 from database.models import User, UserRole
 from auth.roles import UserType, Permission, has_permission, has_any_permission
-from auth.dependencies import get_current_user
+from auth.dependencies import get_current_user, is_platform_admin
 
 
 class AuthError(HTTPException):
@@ -84,24 +84,7 @@ def require_admin():
             ...
     """
     async def dependency(current_user: User = Depends(get_current_user)) -> User:
-        # Check both the old role field and new user_type field
-        is_admin = False
-        
-        # Check legacy role field
-        if hasattr(current_user, 'role') and current_user.role:
-            role_val = str(current_user.role).lower()
-            if role_val == "admin":
-                is_admin = True
-        
-        # Check new user_type field
-        if not is_admin and hasattr(current_user, 'user_type') and current_user.user_type:
-            user_type = current_user.user_type
-            if isinstance(user_type, str):
-                is_admin = user_type.lower() == "admin"
-            elif isinstance(user_type, UserType):
-                is_admin = user_type == UserType.ADMIN
-        
-        if not is_admin:
+        if not is_platform_admin(current_user):
             raise AuthError(
                 detail="Admin access required",
                 status_code=status.HTTP_403_FORBIDDEN
@@ -200,25 +183,11 @@ def require_brand_owner(brand_id_param: str = "brand_id"):
 
 def _get_user_type(user: User) -> UserType:
     """Helper to extract UserType from User object with backward compatibility."""
-    # Legacy: Check if admin via role field first
-    if hasattr(user, 'role') and user.role:
-        role_val = str(user.role.value if hasattr(user.role, 'value') else user.role).lower()
-        if role_val == "admin":
-            return UserType.ADMIN
+    if is_platform_admin(user):
+        return UserType.ADMIN
 
-    if hasattr(user, 'user_type') and user.user_type:
-        # Get raw value regardless of whether it's an enum or string
-        val = user.user_type.value if hasattr(user.user_type, 'value') else user.user_type
-        if val:
-            try:
-                # Try the value as-is first (handles uppercase DB values), then uppercase
-                raw = str(val)
-                try:
-                    return UserType(raw)
-                except ValueError:
-                    return UserType(raw.upper())
-            except ValueError:
-                pass
-
-    # Default to brand for backward compatibility
+    val = getattr(user.user_type, "value", user.user_type)
+    # "admin" as an account type grants nothing without the admin role.
+    if str(val or "").lower() == "influencer":
+        return UserType.INFLUENCER
     return UserType.BRAND

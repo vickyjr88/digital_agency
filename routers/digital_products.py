@@ -21,7 +21,7 @@ from schemas.affiliate import (
     SuccessResponse
 )
 from database.config import get_db
-from auth.dependencies import get_current_user
+from auth.dependencies import get_current_user, require_own_email
 
 router = APIRouter(prefix="/api/digital-products", tags=["Digital Products"])
 
@@ -259,12 +259,11 @@ async def list_downloadable_files(
 @router.get("/my-purchases")
 async def get_my_purchases(
     email: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    """
-    Look up digital purchases by customer email.
-    Public endpoint for customers to find their downloads.
-    """
+    """A signed-in customer's digital purchases, by their own email address."""
+    require_own_email(current_user, email)
     purchases = db.query(DigitalPurchase).filter(
         DigitalPurchase.customer_email == email
     ).order_by(DigitalPurchase.created_at.desc()).all()
