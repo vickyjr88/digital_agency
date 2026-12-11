@@ -124,3 +124,23 @@ def test_staff_roles_do_not_become_owners_elsewhere(team, who):
     team.login(who)
     assert team.client.post("/api/external/register-app?name=Mine").status_code == 403
     assert team.client.put(f"/api/admin/users/{who}/role", json={"role": "admin"}).status_code == 403
+
+
+def test_no_admin_reply_carries_a_password_hash(team):
+    s = team.db()
+    s.get(User, "other").password_hash = "SECRET-HASH-VALUE"
+    s.commit()
+    team.login("boss")
+    paths = [p for m, p, _ in area_routes() if m == "GET"] + ["/api/auth/me", "/api/admin/users/other"]
+    leaking = []
+    for path in paths:
+        text = team.client.get(path).text
+        if "SECRET-HASH-VALUE" in text or "password_hash" in text:
+            leaking.append(path)
+    assert not leaking, leaking
+
+
+def test_the_team_list_shows_staff_only(team):
+    team.login("boss")
+    listed = team.client.get("/api/admin/users", params={"role": "staff"}).json()
+    assert sorted(u["id"] for u in listed["users"]) == ["boss", "money", "ops"]

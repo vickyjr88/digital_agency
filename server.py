@@ -1285,6 +1285,15 @@ def generate_content_on_demand(
 # LEGACY ENDPOINTS (Backward Compatibility)
 # ============================================================================
 
+def account_summary(user: User) -> dict:
+    """What staff screens need about an account. Rows are never sent as they are: they hold the password hash."""
+    return {
+        field: getattr(user, field)
+        for field in ("id", "name", "email", "role", "user_type", "subscription_tier", "subscription_status",
+                      "created_at")
+    }
+
+
 @app.get("/api/admin/users", dependencies=[Depends(require_area("users"))])
 def get_all_users(
     search: Optional[str] = None,
@@ -1317,7 +1326,9 @@ def get_all_users(
     if user_type and user_type != "all":
         query = query.filter(User.user_type == user_type)
         
-    if role and role != "all":
+    if role == "staff":
+        query = query.filter(User.role.in_([UserRole(r) for r in STAFF_ROLES]))
+    elif role and role != "all":
         query = query.filter(User.role == role)
         
     if subscription_tier and subscription_tier != "all":
@@ -1345,7 +1356,7 @@ def get_all_users(
     users = query.offset((page - 1) * limit).limit(limit).all()
     
     return {
-        "users": users,
+        "users": [account_summary(u) for u in users],
         "total": total,
         "page": page,
         "limit": limit,
@@ -1686,7 +1697,7 @@ def get_admin_latest(
     latest_content = db.query(Content).order_by(Content.generated_at.desc()).limit(5).all()
     
     return {
-        "users": latest_users,
+        "users": [account_summary(u) for u in latest_users],
         "brands": latest_brands,
         "trends": latest_trends,
         "content": latest_content
