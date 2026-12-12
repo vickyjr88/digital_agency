@@ -124,7 +124,7 @@ def startup_event():
     db = SessionLocal()
     try:
         admin_email = os.getenv("ADMIN_USER", "admin@dexter.com")
-        admin_pass = os.getenv("ADMIN_PASS", "changeme")
+        admin_pass = os.getenv("ADMIN_PASS")  # no default: a known password is an open door
 
         # Check if admin exists - use raw SQL to avoid enum conversion issues
         admin = None
@@ -140,7 +140,9 @@ def startup_event():
             else:
                 raise
 
-        if not admin:
+        if not admin and not admin_pass:
+            print("ℹ️ No admin account seeded: set ADMIN_PASS to create one")
+        elif not admin:
             print(f"🌱 Seeding Admin User: {admin_email}")
             admin = User(
                 email=admin_email,
@@ -156,7 +158,7 @@ def startup_event():
             db.refresh(admin)
             
         # Seed Predefined Brands (owned by Admin)
-        for key, data in PERSONAS.items():
+        for key, data in (PERSONAS.items() if admin else []):
             existing_brand = db.query(Brand).filter(Brand.name == data["name"], Brand.user_id == admin.id).first()
             if not existing_brand:
                 print(f"🌱 Seeding Brand: {data['name']}")
