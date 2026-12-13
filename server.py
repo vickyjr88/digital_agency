@@ -227,6 +227,8 @@ app.add_middleware(
         "http://192.168.64.1:5175",
         "https://dexter.vitaldigitalmedia.net",
         "https://shop.vitaldigitalmedia.net",
+        "https://volt254.co.ke",
+        "https://www.volt254.co.ke",
         "https://tumanasi.vitaldigitalmedia.net",
         "https://nseacademy.vitaldigitalmedia.net",
         "https://nseacademy-cms.vitaldigitalmedia.net",

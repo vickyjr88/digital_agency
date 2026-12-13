@@ -1,7 +1,7 @@
 # Orders Endpoints for Affiliate Commerce
 # Includes Paystack payment processing integration
 
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
 from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
 from datetime import datetime
@@ -42,6 +42,19 @@ from auth.dependencies import get_current_user, require_own_email
 from services.whatsapp_orders import check_status_change, deduct_stock_on_completion
 
 router = APIRouter(prefix="/api/orders", tags=["Orders"])
+
+# Buyers are sent back to the shop address they paid from. Only these, so a
+# made-up Origin header cannot point the payment return somewhere else.
+SHOP_ORIGINS = {
+    "https://volt254.co.ke",
+    "https://dexter.vitaldigitalmedia.net",
+}
+
+
+def payment_return_base(origin):
+    if origin in SHOP_ORIGINS:
+        return origin
+    return os.getenv("FRONTEND_URL", "http://localhost:3000")
 
 
 def generate_uuid():
@@ -383,6 +396,7 @@ async def place_order(
 @router.post("/initialize-payment")
 async def initialize_order_payment(
     order_data: OrderCreate,
+    request: Request,
     db: Session = Depends(get_db)
 ):
     """
@@ -427,8 +441,7 @@ async def initialize_order_payment(
     amount_in_kobo = int(float(total_amount) * 100)
 
     # Build callback URL
-    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:3000")
-    callback_url = f"{frontend_url}/shop/payment/verify"
+    callback_url = f"{payment_return_base(request.headers.get('origin'))}/shop/payment/verify"
 
     # Prepare metadata
     metadata = {
