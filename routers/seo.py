@@ -312,7 +312,7 @@ def brand_name(product) -> str | None:
     return None
 
 
-def document(origin, title, description, canonical, robots, data, body, image=None) -> str:
+def document(origin, title, description, canonical, robots, data, body, image=None, share_url=None) -> str:
     image = image or f"{origin}/volt254-og.png"
     return f"""<!doctype html>
 <html lang="en-KE">
@@ -328,7 +328,7 @@ def document(origin, title, description, canonical, robots, data, body, image=No
 <meta property="og:title" content="{escape(title)}">
 <meta property="og:description" content="{escape(description)}">
 <meta property="og:type" content="website">
-<meta property="og:url" content="{escape(canonical, quote=True)}">
+<meta property="og:url" content="{escape(share_url or canonical, quote=True)}">
 <meta property="og:image" content="{escape(image, quote=True)}">
 <meta property="og:locale" content="en_KE">
 <meta name="twitter:card" content="summary_large_image">
@@ -345,8 +345,10 @@ def document(origin, title, description, canonical, robots, data, body, image=No
 """
 
 
-def product_document(origin: str, product) -> str:
+def product_document(origin: str, product, ref: str = "") -> str:
     url = f"{origin}{product_path(product.slug)}"
+    # A referral code stays in the share address, not the search address.
+    share_url = f"{url}?ref={ref}" if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", ref) else url
     description = plain(product.description, 155) or plain(offer_sentence(product), 155)
     image = signed(product.thumbnail)
     if not image and product.images:
@@ -370,7 +372,7 @@ def product_document(origin: str, product) -> str:
 </article>
 </main>
 """
-    return document(origin, title, description, url, INDEX, product_graph(origin, product), body, image=image)
+    return document(origin, title, description, url, INDEX, product_graph(origin, product), body, image=image, share_url=share_url)
 
 
 INDEX = "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
@@ -531,7 +533,7 @@ def html_page(request: Request, db: Session = Depends(get_db)):
             )
             # 410 is left as a real "gone" page. A 404 from an older API falls back to the shop shell.
             return Response(missing, status_code=410, media_type="text/html")
-        return Response(product_document(origin, product), media_type="text/html")
+        return Response(product_document(origin, product, query.get("ref", "")), media_type="text/html")
 
     store_match = re.fullmatch(r"/shop/store/([^/]+)", path)
     if store_match:

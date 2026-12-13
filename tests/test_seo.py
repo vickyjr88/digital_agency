@@ -99,3 +99,11 @@ def test_robots_points_at_the_request_host(env):
     assert "User-agent: GPTBot" in text
     assert "Disallow: /admin" in text
     assert "Allow: /llms-full.txt" in text
+
+
+def test_a_referral_code_survives_in_the_share_address_only(env):
+    page = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/shop/p/priced?ref=ANNE2026"}).text
+    assert 'property="og:url" content="https://volt254.co.ke/shop/p/priced?ref=ANNE2026"' in page
+    assert 'rel="canonical" href="https://volt254.co.ke/shop/p/priced"' in page
+    odd = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/shop/p/priced?ref=%22%3Cx"}).text
+    assert 'property="og:url" content="https://volt254.co.ke/shop/p/priced"' in odd
