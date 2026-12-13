@@ -5,6 +5,7 @@ WORKDIR /app
 # Install runtime dependencies only (psycopg2-binary needs libpq at runtime)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
+    fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # Install python dependencies

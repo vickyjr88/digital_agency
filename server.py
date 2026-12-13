@@ -66,6 +66,7 @@ from routers.tumanasi import router as tumanasi_router
 from routers.system_categories import router as system_categories_router
 from routers.external import router as external_router
 from routers.seo import router as seo_router
+from routers.social_admin import router as social_admin_router
 
 
 load_dotenv()
@@ -198,10 +199,23 @@ def startup_event():
         finally:
             db.close()
 
+    def scheduled_social_tick():
+        # Both server processes run this. The poster claims each slot in the
+        # database first, so a second run does not post it again.
+        db = SessionLocal()
+        try:
+            from services.social.poster import tick
+            tick(db)
+        except Exception as exc:
+            print(f"social tick failed: {type(exc).__name__}")
+        finally:
+            db.close()
+
     scheduler = BackgroundScheduler()
     scheduler.add_job(scheduled_trend_refresh, 'interval', hours=1)
+    scheduler.add_job(scheduled_social_tick, 'interval', minutes=5)
     scheduler.start()
-    print("✅ Scheduler started: Trends will refresh every hour.")
+    print("✅ Scheduler started: trends every hour, social every five minutes.")
 
 
 @app.on_event("shutdown")
@@ -286,6 +300,7 @@ app.include_router(tumanasi_router)            # /api/tumanasi
 app.include_router(system_categories_router, prefix="/api") # /api/categories
 app.include_router(external_router)            # /api/external
 app.include_router(seo_router)                 # /seo/sitemap.xml, /seo/llms.txt, crawler HTML
+app.include_router(social_admin_router)        # /api/admin/connections, /social, /status-kit
 
 
 # Security

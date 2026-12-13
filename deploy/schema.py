@@ -7,7 +7,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from sqlalchemy import text  # noqa: E402
 
+from database import affiliate_models  # noqa: E402, F401  (social_posts points at products)
 from database.config import engine  # noqa: E402
+from database.models import Base  # noqa: E402
+from database.social_models import IntegrationAudit, ShopIntegration, SocialPost, SocialSetting  # noqa: E402
+
+# New tables, made here once so the two server processes do not race to create them at startup.
+TABLES = [model.__table__ for model in (ShopIntegration, SocialSetting, SocialPost, IntegrationAudit)]
 
 STATEMENTS = [
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS channel VARCHAR(20)",
@@ -19,4 +25,5 @@ with engine.begin() as connection:
     connection.execute(text("SET lock_timeout = '10s'"))
     for statement in STATEMENTS:
         connection.execute(text(statement))
-print(f"schema up to date ({len(STATEMENTS)} statements)")
+    Base.metadata.create_all(connection, tables=TABLES)
+print(f"schema up to date ({len(STATEMENTS)} statements, {len(TABLES)} tables checked)")

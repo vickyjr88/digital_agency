@@ -32,4 +32,5 @@ boto3  # AWS S3 for file storage
 openai>=1.0.0  # ChatGPT fallback
 apscheduler  # Scheduled tasks
 requests  # HTTP requests for scraping
+Pillow>=10.4,<12  # Status kit pictures
 posthog  # Product analytics

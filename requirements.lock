@@ -58,6 +58,7 @@ openai==2.21.0
 packaging==26.0
 pandas==2.3.3
 passlib==1.7.4
+Pillow==10.4.0
 posthog==6.9.3
 prompt_toolkit==3.0.52
 proto-plus==1.27.1
