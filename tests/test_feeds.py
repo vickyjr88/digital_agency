@@ -117,3 +117,18 @@ def test_only_staff_see_the_summary(env):
     assert body["listed"] >= 1 and body["total"] >= body["listed"]
     assert body["refurbished"] == 1
     assert any(group["reason"] == "no_price" for group in body["left_out"])
+
+
+def test_other_shops_copied_in_are_not_advertised(env):
+    from services.social.catalogue import OTHER_SHOPS, live_products
+
+    _sellable(env)
+    assert "priced" in _rows(env, "meta")
+    for source in OTHER_SHOPS:
+        _set(env, "priced", external_source=source, external_id="1")
+        assert "priced" not in _rows(env, "meta")
+        session = env.db()
+        assert "priced" not in [product.id for product in live_products(session)]
+        session.close()
+    _set(env, "priced", external_source="kype")
+    assert "priced" in _rows(env, "meta")

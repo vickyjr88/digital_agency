@@ -6,6 +6,8 @@ from datetime import datetime
 from decimal import Decimal
 from urllib.parse import urlencode, urlsplit
 
+from sqlalchemy import or_
+
 from database.affiliate_models import Product
 from services.social.rules import Candidate, Offer
 
@@ -19,11 +21,19 @@ DEFAULT_ORIGIN = "https://volt254.co.ke"
 REFUSING_HOSTS = frozenset({"cdn.kypecomputers.com"})
 UNUSABLE_TYPES = (".avif",)
 
+# Other shops' catalogues, copied in so each has a store here. Their goods carry designer names we
+# cannot vouch for and their orders go to their own numbers, so Volt254 does not advertise them.
+OTHER_SHOPS = ("dripemporium", "dripwatches", "nairobigents")
+
+
+def own_goods():
+    return or_(Product.external_source.is_(None), Product.external_source.notin_(OTHER_SHOPS))
+
 
 def live_products(db):
     return (
         db.query(Product)
-        .filter(Product.status == "active", Product.in_stock.isnot(False))
+        .filter(Product.status == "active", Product.in_stock.isnot(False), own_goods())
         .order_by(Product.id)
         .all()
     )

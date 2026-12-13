@@ -17,7 +17,7 @@ from PIL import Image, ImageOps
 from sqlalchemy.orm import joinedload
 
 from database.affiliate_models import BrandProfile, Product
-from services.social.catalogue import DEFAULT_ORIGIN, image_urls
+from services.social.catalogue import DEFAULT_ORIGIN, image_urls, own_goods
 
 PLATFORMS = {
     "meta": {"label": "Meta (Facebook and Instagram)", "id": "id", "source": "facebook"},
@@ -68,7 +68,7 @@ def all_products(db):
     return (
         db.query(Product)
         .options(joinedload(Product.brand_profile).joinedload(BrandProfile.brand))
-        .filter(Product.status == "active", Product.slug.isnot(None), Product.slug != "")
+        .filter(Product.status == "active", Product.slug.isnot(None), Product.slug != "", own_goods())
         .order_by(Product.id)
         .all()
     )
