@@ -5,8 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import server
-from auth.dependencies import decode_access_token
-from auth.utils import get_password_hash, verify_password
+from auth.utils import decode_access_token, get_password_hash, verify_password
 from database.models import User
 
 OLD = "old-password-123"
