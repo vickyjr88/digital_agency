@@ -343,10 +343,10 @@ def test_status_kit_rotates_and_builds_a_picture(env, monkeypatch):
             self.thumbnail = "https://cdn.example/a.jpg" if photo else None
             self.images = None
 
-    products = [Item("a", False), Item("b", True), Item("c", True)]
+    products = [Item("a", False), Item("b", True), Item("c", True), Item("d", True)]
     first = [item.id for item in picks(products, "2026-11-18", 2)]
     second = [item.id for item in picks(products, "2026-11-19", 2)]
-    assert first[0] in {"b", "c"}
+    assert "a" not in first + second
     assert first != second
 
     _owner(env)
@@ -413,4 +413,12 @@ def test_an_expired_link_to_our_storage_is_signed_again(monkeypatch):
     assert _https("https://cdn.example.com/a.jpg") == "https://cdn.example.com/a.jpg"
     assert _https("http://cdn.example.com/a.jpg") is None
     assert _https("https://localhost/a.jpg") is None
+
+
+def test_photos_the_server_cannot_use_are_left_out():
+    from services.social.catalogue import _https
+
+    assert _https("https://cdn.kypecomputers.com/products/a.jpg") is None
+    assert _https("https://cdn.example.com/a.avif") is None
+    assert _https("https://cdn.example.com/a.png") == "https://cdn.example.com/a.png"
 

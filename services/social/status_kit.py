@@ -27,7 +27,9 @@ def _nairobi_day(now: datetime) -> str:
 
 
 def picks(products, day, count: int) -> list:
-    ordered = sorted(products, key=lambda product: (0 if image_urls(product) else 1, product.id))
+    # A card without a photo is no use, unless nothing on sale has one.
+    with_photo = [product for product in products if image_urls(product)]
+    ordered = sorted(with_photo or products, key=lambda product: product.id)
     if not ordered:
         return []
     count = max(1, min(int(count or 3), MAX_PICKS, len(ordered)))
@@ -184,7 +186,7 @@ def swap(db, post: SocialPost, now: datetime | None = None) -> SocialPost:
         item.product_id
         for item in db.query(SocialPost).filter(SocialPost.channel == "status", SocialPost.slot_key.like(f"{day}#%")).all()
     }
-    replacement = next((product for product in live_products(db) if product.id not in taken), None)
+    replacement = next((product for product in live_products(db) if product.id not in taken and image_urls(product)), None)
     if replacement is None:
         raise LookupError("Every live product is already in today's kit.")
     post.product_id = replacement.id

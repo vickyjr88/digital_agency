@@ -13,6 +13,12 @@ from services.social.rules import Candidate, Offer
 DEFAULT_PHONE = "+254727206415"
 DEFAULT_ORIGIN = "https://volt254.co.ke"
 
+# Photos the Status kit and the poster cannot use. The supplier's image host answers this
+# server with 403: take it off the list once they allow it, or once the photos are copied to
+# our storage. AVIF is refused by Facebook, Instagram and Threads.
+REFUSING_HOSTS = frozenset({"cdn.kypecomputers.com"})
+UNUSABLE_TYPES = (".avif",)
+
 
 def live_products(db):
     return (
@@ -49,8 +55,11 @@ def _https(value) -> str | None:
         signed = value
     if not isinstance(signed, str) or not signed.startswith("https://"):
         return None
-    host = (urlsplit(signed).hostname or "").lower()
-    if host in {"localhost", "127.0.0.1"} or host.endswith(".local"):
+    parts = urlsplit(signed)
+    host = (parts.hostname or "").lower()
+    if host in {"localhost", "127.0.0.1"} or host.endswith(".local") or host in REFUSING_HOSTS:
+        return None
+    if parts.path.lower().endswith(UNUSABLE_TYPES):
         return None
     return signed
 
