@@ -126,7 +126,7 @@ def startup_event():
     # Seed Admin User and Brands
     db = SessionLocal()
     try:
-        admin_email = os.getenv("ADMIN_USER", "admin@dexter.com")
+        admin_email = os.getenv("ADMIN_USER", "info@vitaldigitalmedia.net")
         admin_pass = os.getenv("ADMIN_PASS")  # no default: a known password is an open door
 
         # Check if admin exists - use raw SQL to avoid enum conversion issues
@@ -336,6 +336,7 @@ class UserUpdate(BaseModel):
     name: Optional[str] = None
     email: Optional[EmailStr] = None
     password: Optional[str] = None
+    current_password: Optional[str] = None  # required to change the email or the password
     user_type: Optional[str] = None
     
     @validator('password')
@@ -371,11 +372,6 @@ class ContentUpdate(BaseModel):
 
 class ContentSchedule(BaseModel):
     scheduled_at: datetime
-
-# Legacy models (for backward compatibility)
-class LoginRequest(BaseModel):
-    username: str
-    password: str
 
 # Dependency to get current user from JWT token
 async def get_current_user(
@@ -878,12 +874,19 @@ def update_profile(
     db: Session = Depends(get_db)
 ):
     """
-    Update user profile.
+    Update user profile. A signed-in session alone cannot change the email or password.
     """
+    new_email = bool(user_data.email) and user_data.email != current_user.email
+    if new_email or user_data.password:
+        if not user_data.current_password:
+            raise HTTPException(status_code=400, detail="Enter your current password to change your email or password")
+        if not verify_password(user_data.current_password, current_user.password_hash):
+            raise HTTPException(status_code=400, detail="Current password is incorrect")
+
     if user_data.name:
         current_user.name = user_data.name
         
-    if user_data.email and user_data.email != current_user.email:
+    if new_email:
         # Check uniqueness
         exists = db.query(User).filter(User.email == user_data.email).first()
         if exists:
@@ -904,7 +907,11 @@ def update_profile(
     db.commit()
     db.refresh(current_user)
     
-    return {"status": "success", "message": "Profile updated"}
+    result = {"status": "success", "message": "Profile updated"}
+    if new_email:
+        # Sessions are tied to the email address, so hand this one a new token or it is signed out.
+        result["access_token"] = create_access_token(data={"sub": current_user.email, "user_id": current_user.id})
+    return result
 
 @app.get("/api/admin/transactions", dependencies=[Depends(require_area("money"))])
 def get_admin_transactions(
@@ -1489,18 +1496,6 @@ def get_admin_user_transactions(
 # ============================================================================
 # LEGACY ENDPOINTS (Backward Compatibility)
 # ============================================================================
-
-ADMIN_USER = os.getenv("ADMIN_USER", "admin")
-ADMIN_PASS = os.getenv("ADMIN_PASS", "password")
-
-@app.post("/api/login")
-def login_legacy(creds: LoginRequest):
-    """
-    Legacy login endpoint for old dashboard.
-    """
-    if creds.username == ADMIN_USER and creds.password == ADMIN_PASS:
-        return {"status": "success", "token": "fake-jwt-token-for-demo"}
-    raise HTTPException(status_code=401, detail="Invalid credentials")
 
 @app.get("/api/content", dependencies=[Depends(require_area("keys"))])
 def get_content_legacy(admin: User = Depends(get_current_user)):

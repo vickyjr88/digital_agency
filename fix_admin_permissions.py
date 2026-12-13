@@ -60,7 +60,7 @@ if __name__ == "__main__":
     import argparse
     
     parser = argparse.ArgumentParser(description='Fix admin user permissions')
-    parser.add_argument('--email', default='admin@dexter.com', help='Email of the admin user')
+    parser.add_argument('--email', default='info@vitaldigitalmedia.net', help='Email of the admin user')
     
     args = parser.parse_args()
     fix_admin_permissions(args.email)

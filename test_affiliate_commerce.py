@@ -121,7 +121,7 @@ def test_authentication():
         "password": BRAND_PASSWORD
     }
 
-    response = make_request("POST", "/api/login", brand_login)
+    response = make_request("POST", "/api/auth/login", brand_login)
     if response and response.status_code == 200:
         data = response.json()
         brand_token = data.get("access_token")
@@ -136,7 +136,7 @@ def test_authentication():
         "password": INFLUENCER_PASSWORD
     }
 
-    response = make_request("POST", "/api/login", influencer_login)
+    response = make_request("POST", "/api/auth/login", influencer_login)
     if response and response.status_code == 200:
         data = response.json()
         influencer_token = data.get("access_token")
