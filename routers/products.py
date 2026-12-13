@@ -580,7 +580,8 @@ async def get_storefront(
         )
 
     total = query.count()
-    products = query.order_by(Product.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    # The id breaks ties: imported products share a date, and pages must not overlap.
+    products = query.order_by(Product.created_at.desc(), Product.id).offset((page - 1) * page_size).limit(page_size).all()
 
     # Get categories for this brand's products
     brand_categories = db.query(Product.category).filter(

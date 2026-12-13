@@ -82,6 +82,14 @@ def test_filtered_shop_is_not_indexed(env):
     assert 'content="noindex, follow"' in page
 
 
+def test_stores_page_lists_each_store(env):
+    page = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/shop/stores"}).text
+    assert "All stores | Volt254" in page
+    assert 'href="https://volt254.co.ke/shop/store/bp1"' in page
+    sitemap = env.client.get("/seo/sitemap.xml", headers=SHOP).text
+    assert "https://volt254.co.ke/shop/stores</loc>" in sitemap
+
+
 def test_missing_product_is_gone(env):
     response = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/shop/p/no-such-item"})
     assert response.status_code == 410

@@ -425,7 +425,7 @@ def robots(request: Request):
 def sitemap(request: Request, db: Session = Depends(get_db)):
     origin = public_origin(request)
     today = datetime.now(timezone.utc).date().isoformat()
-    urls = [(f"{origin}/shop", today, "daily", "1.0")]
+    urls = [(f"{origin}/shop", today, "daily", "1.0"), (f"{origin}/shop/stores", today, "weekly", "0.6")]
     for path in ("/privacy", "/terms"):
         urls.append((f"{origin}{path}", today, "yearly", "0.2"))
     categories = sorted({row[0] for row in db.query(Product.category).filter(Product.status == "active", Product.category.isnot(None), Product.category != "").distinct()})
@@ -570,6 +570,29 @@ def html_page(request: Request, db: Session = Depends(get_db)):
             ],
         }
         return Response(document(origin, f"{name} | Volt254", plain(about, 155), url, INDEX, data, body), media_type="text/html")
+
+    if path == "/shop/stores":
+        url = f"{origin}/shop/stores"
+        description = "Every store on Volt254, an online shop for Kenya. Browse their products and order on WhatsApp."
+        items = "\n".join(
+            f'<li><a href="{escape(origin, quote=True)}/shop/store/{quote(profile.id, safe="")}">{escape(profile.brand.name)}</a> — {count} product{"" if count == 1 else "s"}</li>'
+            for profile, count in sorted(storefronts(db), key=lambda row: -row[1])
+            if profile.brand
+        )
+        body = f"""<main>
+<nav aria-label="Breadcrumb"><a href="{escape(origin, quote=True)}/shop">Shop</a> / Stores</nav>
+<h1>Stores on Volt254</h1>
+<p class="answer-lead">{description}</p>
+<ul>{items}</ul>
+</main>"""
+        data = {
+            "@context": "https://schema.org",
+            "@graph": [
+                online_store(origin),
+                {"@type": "CollectionPage", "name": "Stores on Volt254", "url": url, "description": description},
+            ],
+        }
+        return Response(document(origin, "All stores | Volt254", description, url, INDEX, data, body), media_type="text/html")
 
     if path == "/shop":
         category = query.get("cat") or ""
