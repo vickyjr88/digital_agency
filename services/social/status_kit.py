@@ -147,7 +147,7 @@ def card_for(db, product_id: str) -> bytes:
     urls = image_urls(product)
     if urls:
         photo = http.fetch_bytes(urls[0], limit=20_000_000)
-    return render(row.wordmark, product.name, price_label(product), row.whatsapp_number, photo)
+    return render(row.wordmark, product.name, price_label(product), row.whatsapp_number, photo, product.category or "")
 
 
 def view(db, post: SocialPost) -> dict:

@@ -422,3 +422,21 @@ def test_photos_the_server_cannot_use_are_left_out():
     assert _https("https://cdn.example.com/a.avif") is None
     assert _https("https://cdn.example.com/a.png") == "https://cdn.example.com/a.png"
 
+
+
+def test_status_card_fits_any_name_and_uses_the_brand():
+    from services.social.card import FONTS, VOLT, _clean_name, _heading, _lines
+
+    for name in ("SpaceGrotesk.ttf", "Inter-500.ttf", "Inter-600.ttf"):
+        assert (FONTS / name).is_file()
+    assert _clean_name("60W-Magsafe-L-Tip-16.5V") == "60W Magsafe L Tip 16.5V"
+    assert _clean_name("*Hisense* Wi-Fi 6") == "Hisense Wi-Fi 6"
+    image = Image.new("RGB", (WIDTH, HEIGHT))
+    from PIL import ImageDraw
+    draw = ImageDraw.Draw(image)
+    font = _heading(68)
+    for line in _lines(draw, "X" * 90 + " end", font, WIDTH - 128):
+        assert draw.textlength(line, font=font) <= WIDTH - 128
+    card = Image.open(io.BytesIO(render("Volt254", "x", "KES 1", "+254727206415"))).convert("RGB")
+    tile = card.getpixel((80, 100))  # the bolt tile, top left
+    assert all(abs(a - b) < 12 for a, b in zip(tile, VOLT))
