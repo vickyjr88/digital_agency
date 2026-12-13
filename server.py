@@ -65,6 +65,7 @@ from routers.digital_products import router as digital_products_router
 from routers.tumanasi import router as tumanasi_router
 from routers.system_categories import router as system_categories_router
 from routers.external import router as external_router
+from routers.seo import router as seo_router
 
 
 load_dotenv()
@@ -284,6 +285,7 @@ app.include_router(digital_products_router)  # /api/digital-products
 app.include_router(tumanasi_router)            # /api/tumanasi
 app.include_router(system_categories_router, prefix="/api") # /api/categories
 app.include_router(external_router)            # /api/external
+app.include_router(seo_router)                 # /seo/sitemap.xml, /seo/llms.txt, crawler HTML
 
 
 # Security
