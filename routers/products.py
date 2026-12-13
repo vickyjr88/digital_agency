@@ -18,6 +18,8 @@ from core.minio_service import (
     object_key_of,
 )
 
+from services import search as catalogue_search
+
 ALLOWED_IMAGE_MIME_TYPES = {
     "image/jpeg",
     "image/jpg",
@@ -173,6 +175,15 @@ async def create_product(
         )
 
 
+def best_first(query, ranked, page, page_size):
+    """One page of `query`'s products, in the order of the ids in `ranked`."""
+    position = {product_id: n for n, product_id in enumerate(ranked)}
+    ids = sorted((row[0] for row in query.with_entities(Product.id)), key=position.get)
+    ids = ids[(page - 1) * page_size:page * page_size]
+    rows = {p.id: p for p in query.filter(Product.id.in_(ids))} if ids else {}
+    return [rows[i] for i in ids]
+
+
 @router.get("/", response_model=List[ProductListItem])
 async def list_products(
     category: Optional[str] = None,
@@ -182,7 +193,7 @@ async def list_products(
     min_commission: Optional[float] = None,
     max_commission: Optional[float] = None,
     is_digital: Optional[bool] = None,
-    sort: str = Query("newest", pattern="^(newest|price_asc|price_desc)$"),
+    sort: str = Query("newest", pattern="^(newest|relevance|price_asc|price_desc)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     response: Response = None,
@@ -210,7 +221,11 @@ async def list_products(
     if is_digital is not None:
         query = query.filter(Product.is_digital.is_(is_digital))
 
-    if search:
+    ranked = None  # ids in best-match order, for a search of the public catalogue
+    if search and status == "active":
+        ranked = catalogue_search.product_ids(db, search)
+        query = query.filter(Product.id.in_(ranked))
+    elif search:
         search_term = f"%{search}%"
         query = query.filter(
             or_(
@@ -231,13 +246,16 @@ async def list_products(
     total = query.count()
     if response is not None:
         response.headers["X-Total-Count"] = str(total)
-    if sort == "newest":
+    if sort in ("newest", "relevance"):
         order = [Product.created_at.desc(), Product.id]
     else:
         # Priced items first; "price on request" items always last.
         unpriced = case((or_(Product.call_to_order.is_(True), Product.price.is_(None)), 1), else_=0)
         order = [unpriced, Product.price.asc() if sort == "price_asc" else Product.price.desc(), Product.created_at.desc(), Product.id]
-    products = query.order_by(*order).offset((page - 1) * page_size).limit(page_size).all()
+    if sort == "relevance" and ranked is not None:
+        products = best_first(query, ranked, page, page_size)
+    else:
+        products = query.order_by(*order).offset((page - 1) * page_size).limit(page_size).all()
 
     # Enrich with brand name and signed URLs
     results = []
@@ -573,15 +591,17 @@ async def get_storefront(
     if category:
         query = query.filter(Product.category == category)
 
+    ranked = None
     if search:
-        search_term = f"%{search}%"
-        query = query.filter(
-            or_(Product.name.ilike(search_term), Product.description.ilike(search_term))
-        )
+        ranked = catalogue_search.product_ids(db, search)
+        query = query.filter(Product.id.in_(ranked))
 
     total = query.count()
-    # The id breaks ties: imported products share a date, and pages must not overlap.
-    products = query.order_by(Product.created_at.desc(), Product.id).offset((page - 1) * page_size).limit(page_size).all()
+    if ranked is not None:
+        products = best_first(query, ranked, page, page_size)
+    else:
+        # The id breaks ties: imported products share a date, and pages must not overlap.
+        products = query.order_by(Product.created_at.desc(), Product.id).offset((page - 1) * page_size).limit(page_size).all()
 
     # Get categories for this brand's products
     brand_categories = db.query(Product.category).filter(
