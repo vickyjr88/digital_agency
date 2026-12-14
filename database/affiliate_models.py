@@ -392,6 +392,7 @@ class Order(Base):
     affiliate_link_id = Column(String(36), ForeignKey("affiliate_links.id", ondelete="SET NULL"), nullable=True)
 
     # Customer Information
+    customer_user_id = Column(String(36), nullable=True, index=True)  # set when the buyer was signed in
     customer_name = Column(String(255), nullable=False)
     customer_email = Column(String(255), nullable=False)
     customer_phone = Column(String(20), nullable=False)

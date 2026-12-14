@@ -37,7 +37,7 @@ from schemas.affiliate import (
 )
 from database.config import get_db
 from auth.staff import can, require_area
-from auth.dependencies import get_current_user, require_own_email
+from auth.dependencies import get_current_user, get_optional_current_user, require_own_email
 
 from services.whatsapp_orders import check_status_change, deduct_stock_on_completion
 
@@ -219,7 +219,8 @@ def pay_commission(db: Session, order: Order, commission: AffiliateCommission, n
 async def place_order(
     order_data: OrderCreate,
     response: Response,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    buyer: Optional[User] = Depends(get_optional_current_user),
 ):
     """
     Place an order (NO PAYMENT required).
@@ -299,6 +300,7 @@ async def place_order(
         attributed_influencer_id=attributed_influencer_id,
         affiliate_code=order_data.affiliate_code,
         affiliate_link_id=affiliate_link_id,
+        customer_user_id=buyer.id if buyer else None,
         customer_name=order_data.customer_name,
         customer_email=order_data.customer_email,
         customer_phone=order_data.customer_phone,

@@ -59,6 +59,7 @@ from routers.brand_profiles import router as brand_profiles_router
 from routers.products import router as products_router
 from routers.search import router as search_router
 from routers.shop_analytics import router as shop_analytics_router
+from routers.me import router as me_router
 from routers.affiliate import router as affiliate_router
 from routers.orders import router as orders_router
 from routers.whatsapp_orders import router as whatsapp_orders_router
@@ -296,6 +297,7 @@ app.include_router(brand_profiles_router)  # /api/brand-profiles
 app.include_router(products_router)  # /api/products
 app.include_router(search_router)  # /api/search
 app.include_router(shop_analytics_router)  # /api/events, /api/admin/shop-analytics
+app.include_router(me_router)
 app.include_router(affiliate_router)  # /api/affiliate
 app.include_router(orders_router)  # /api/orders
 app.include_router(whatsapp_orders_router)  # /api/orders/whatsapp
@@ -1727,6 +1729,10 @@ def get_all_brands_admin(
         
     # Join Brand with User to get owner details
     brands = db.query(Brand).join(User).all()
+    from database.affiliate_models import BrandProfile, Product
+    profiles = {p.brand_id: p for p in db.query(BrandProfile).all()}
+    live = dict(db.query(Product.brand_profile_id, func.count(Product.id))
+                .filter(Product.status == "active").group_by(Product.brand_profile_id).all())
     
     result = []
     for brand in brands:
@@ -1740,9 +1746,17 @@ def get_all_brands_admin(
                 "id": brand.user.id,
                 "name": brand.user.name,
                 "email": brand.user.email
-            }
+            },
+            "shop": {
+                "id": profiles[brand.id].id,
+                "products": live.get(profiles[brand.id].id, 0),
+                "whatsapp_number": profiles[brand.id].whatsapp_number,
+                "location": profiles[brand.id].business_location,
+            } if brand.id in profiles else None,
         })
         
+    # Shops first, the busiest at the top.
+    result.sort(key=lambda b: (b["shop"] is None, -(b["shop"] or {}).get("products", 0), b["name"].lower()))
     return result
 
 @app.get("/api/admin/users/{user_id}", dependencies=[Depends(require_area("users"))])

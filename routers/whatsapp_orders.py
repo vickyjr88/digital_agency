@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session, joinedload
 
-from auth.dependencies import get_current_user
+from auth.dependencies import get_current_user, get_optional_current_user
 from database.affiliate_models import (
     AffiliateCommission, AffiliateLink, BrandProfile, Order, Product, ProductVariant,
 )
@@ -86,7 +86,10 @@ def _commission_row(order: Order, info: dict) -> AffiliateCommission:
 
 
 @router.post("/whatsapp", status_code=201)
-async def whatsapp_checkout(data: WhatsAppCheckout, request: Request, db: Session = Depends(get_db)):
+async def whatsapp_checkout(
+    data: WhatsAppCheckout, request: Request, db: Session = Depends(get_db),
+    buyer: Optional[User] = Depends(get_optional_current_user),
+):
     """
     Save a cart as one order line per item and return, for each store in the cart,
     the WhatsApp link with the order written out.
@@ -149,6 +152,7 @@ async def whatsapp_checkout(data: WhatsAppCheckout, request: Request, db: Sessio
             affiliate_code=link.affiliate_code if link else None,
             affiliate_link_id=link.id if link else None,
             customer_name=data.customer_name, customer_email="", customer_phone=data.customer_phone,
+            customer_user_id=buyer.id if buyer else None,
             customer_notes=notes,
             # 0 means "price to be confirmed"; the store sets it with PUT /{id}/price.
             unit_price=price if price is not None else Decimal("0"),

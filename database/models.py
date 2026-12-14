@@ -70,6 +70,9 @@ class User(Base):
     subscription_status = Column(Enum(SubscriptionStatus, values_callable=lambda x: [e.value for e in x], native_enum=False, length=20), default=SubscriptionStatus.TRIAL)
     stripe_customer_id = Column(String(255), unique=True)
     trial_ends_at = Column(DateTime)
+    phone = Column(String(20))  # filled into checkout
+    delivery_area = Column(String(200))
+    onboarded_at = Column(DateTime)  # finished or skipped the welcome steps
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
     

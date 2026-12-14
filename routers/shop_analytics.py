@@ -62,3 +62,9 @@ def shop_report(
     current_user: User = Depends(get_current_user),
 ):
     return shop_analytics.report(db, days, money=can(current_user, "money"))
+
+
+@router.get("/api/admin/shop-overview", dependencies=[Depends(require_area("overview"))])
+def shop_overview(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """What the team should look at first: orders, products and shops."""
+    return shop_analytics.overview(db, orders=can(current_user, "orders"))

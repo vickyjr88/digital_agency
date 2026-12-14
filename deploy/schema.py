@@ -21,6 +21,11 @@ STATEMENTS = [
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS channel VARCHAR(20)",
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_group VARCHAR(30)",
     "CREATE INDEX IF NOT EXISTS ix_orders_order_group ON orders (order_group)",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20)",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS delivery_area VARCHAR(200)",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarded_at TIMESTAMP",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_user_id VARCHAR(36)",
+    "CREATE INDEX IF NOT EXISTS ix_orders_customer_user_id ON orders (customer_user_id)",
 ]
 
 with engine.begin() as connection:

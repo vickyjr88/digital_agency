@@ -165,6 +165,7 @@ class ProductVariantResponse(BaseModel):
 
 
 class ProductCreate(BaseModel):
+    brand_profile_id: Optional[str] = None  # which of the seller's shops; their first if not given
     name: str = Field(..., min_length=3, max_length=255)
     description: str = Field(..., min_length=10)
     category: str

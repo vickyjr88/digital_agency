@@ -127,14 +127,15 @@ async def create_product(
     Requires brand profile to be set up first.
     """
     # Get brand profile
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
+    owned = db.query(BrandProfile).filter(BrandProfile.user_id == current_user.id)
+    if product_data.brand_profile_id:
+        owned = owned.filter(BrandProfile.id == product_data.brand_profile_id)
+    brand_profile = owned.first()
 
     if not brand_profile:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Brand profile required. Create one first at /api/brand-profiles/"
+            detail="Set up your shop first, then add products to it."
         )
 
     # Generate slug
@@ -142,7 +143,7 @@ async def create_product(
     slug = ensure_unique_slug(db, base_slug)
 
     # Create product
-    product_dict = product_data.dict(exclude={'variants'})
+    product_dict = product_data.dict(exclude={'variants', 'brand_profile_id'})
     new_product = Product(
         id=generate_uuid(),
         brand_profile_id=brand_profile.id,

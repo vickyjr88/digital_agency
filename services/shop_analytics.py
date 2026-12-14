@@ -377,3 +377,50 @@ def report(db, days: int, money: bool) -> dict:
         "sources": sources,
         "platform": _platform(db, start, money),
     }
+
+
+def overview(db, orders: bool) -> dict:
+    """The admin's front page. Buyers' names are included only for those who may see orders."""
+    week = datetime.utcnow() - timedelta(days=7)
+    waiting, this_week, needs_price, latest = set(), set(), 0, {}
+    rows = (
+        db.query(Order)
+        .options(joinedload(Order.brand_profile).joinedload(BrandProfile.brand))
+        .order_by(Order.created_at.desc(), Order.order_number)
+        .all()
+    )
+    for order in rows:
+        status = str(getattr(order.status, "value", order.status))
+        reference = order.order_group or order.order_number
+        if order.created_at and order.created_at >= week:
+            this_week.add(reference)
+        if status in ("pending", "contacted", "in_progress"):
+            waiting.add((reference, order.brand_profile_id))
+            needs_price += 0 if order.total_amount else 1
+        key = (reference, order.brand_profile_id)
+        if key in latest:
+            latest[key]["items"] += 1
+            latest[key]["total"] += float(order.total_amount or 0)
+        elif len(latest) < 8:
+            profile = order.brand_profile
+            latest[key] = {
+                "reference": reference, "created_at": order.created_at.isoformat() + "Z" if order.created_at else None,
+                "customer": order.customer_name,
+                "store": profile.brand.name if profile and profile.brand else None,
+                "status": status, "items": 1, "total": float(order.total_amount or 0),
+            }
+
+    live = db.query(Product).filter(Product.status == "active")
+    stocked = {shop for (shop,) in db.query(Product.brand_profile_id).filter(Product.status == "active").distinct()}
+    shops = db.query(BrandProfile).options(joinedload(BrandProfile.brand)).filter(BrandProfile.is_active.is_(True)).all()
+    return {
+        "orders_waiting": len(waiting),
+        "items_without_price": needs_price,
+        "orders_this_week": len(this_week),
+        "products_live": live.count(),
+        "products_without_price": live.filter(or_(Product.price.is_(None), Product.price == 0)).count(),
+        "shops": len(shops),
+        "empty_shops": [{"id": s.id, "name": s.brand.name if s.brand else "Shop"} for s in shops if s.id not in stocked],
+        "new_accounts_this_week": db.query(func.count(User.id)).filter(User.created_at >= week).scalar() or 0,
+        "latest_orders": list(latest.values()) if orders else [],
+    }
