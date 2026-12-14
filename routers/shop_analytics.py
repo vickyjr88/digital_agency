@@ -23,7 +23,7 @@ _recent: dict = defaultdict(deque)
 
 
 class ShopAction(BaseModel):
-    kind: Literal["view", "whatsapp", "cart", "search"]
+    kind: Literal["view", "whatsapp", "cart", "search", "wishlist", "share"]
     product_id: Optional[str] = Field(None, max_length=36)
     brand_profile_id: Optional[str] = Field(None, max_length=36)
     detail: Optional[str] = Field(None, max_length=200)

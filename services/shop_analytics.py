@@ -21,8 +21,9 @@ from database.social_models import SocialPost
 
 NAIROBI = timedelta(hours=3)
 COMPLETED = ("fulfilled", "shipped", "delivered")
-KINDS = ("view", "whatsapp", "cart", "search")
+KINDS = ("view", "whatsapp", "cart", "search", "wishlist", "share")
 BUTTONS = ("order", "inquire", "ask", "store", "send_order", "chat")
+SHARED_TO = ("device", "whatsapp", "facebook", "x", "telegram", "copy")
 
 
 def today() -> date:
@@ -47,10 +48,12 @@ def record(db, kind, product_id=None, brand_profile_id=None, detail=None, result
     elif brand_profile_id and not db.query(BrandProfile.id).filter(BrandProfile.id == brand_profile_id).first():
         return False
 
-    if kind in ("view", "cart") and not product:
+    if kind in ("view", "cart", "wishlist", "share") and not product:
         return False
     if kind == "whatsapp":
         detail = detail if detail in BUTTONS else "chat"
+    elif kind == "share":
+        detail = detail if detail in SHARED_TO else "device"
     elif kind == "search":
         detail = clean_term(detail)
         if len(detail) < 2:
@@ -253,6 +256,7 @@ def _interest(db, start):
             "id": p.id, "name": p.name, "slug": p.slug,
             "store": profile.brand.name if profile and profile.brand else None,
             "views": counts["view"], "whatsapp": counts["whatsapp"], "cart": counts["cart"],
+            "saved": counts["wishlist"], "shared": counts["share"],
         }
 
     ranked = sorted(

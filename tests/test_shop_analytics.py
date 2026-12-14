@@ -30,7 +30,7 @@ def test_actions_are_counted_against_the_product_and_its_store(env):
         assert send(env, kind=kind, product_id="priced", detail="order").status_code == 204
     send(env, kind="whatsapp", brand_profile_id="bp2", detail="store")
     found = report(env)
-    assert found["shoppers"]["totals"] == {"view": 2, "whatsapp": 2, "cart": 1, "search": 0}
+    assert found["shoppers"]["totals"] == {"view": 2, "whatsapp": 2, "cart": 1, "search": 0, "wishlist": 0, "share": 0}
     assert found["shoppers"]["whatsapp_by_button"] == {"order": 1, "store": 1}
     top = found["top_products"][0]
     assert (top["id"], top["views"], top["whatsapp"], top["cart"]) == ("priced", 2, 1, 1)
@@ -108,3 +108,26 @@ def test_catalogue_gaps(env):
 def test_shoppers_cannot_read_the_report(env):
     env.login("owner")
     assert env.client.get("/api/admin/shop-analytics").status_code == 403
+
+
+def test_saves_and_shares_are_counted_against_the_product(env):
+    for body in (
+        {"kind": "wishlist", "product_id": "priced"},
+        {"kind": "share", "product_id": "priced", "detail": "facebook"},
+        {"kind": "share", "product_id": "priced", "detail": "somewhere-else"},
+        {"kind": "share"},          # no product: dropped
+        {"kind": "wishlist"},
+    ):
+        assert env.client.post("/api/events", json=body, headers={"user-agent": "Mozilla/5.0"}).status_code == 204
+    found = report(env)
+    assert found["shoppers"]["totals"]["wishlist"] == 1
+    assert found["shoppers"]["totals"]["share"] == 2
+    line = next(p for p in found["top_products"] if p["id"] == "priced")
+    assert (line["saved"], line["shared"]) == (1, 2)
+
+
+def test_listing_particular_products_skips_ones_no_longer_sold(env):
+    found = env.client.get("/api/products/", params={"ids": "priced,unpriced,gone", "page_size": 10})
+    assert found.status_code == 200
+    assert sorted(p["id"] for p in found.json()) == ["priced", "unpriced"]
+    assert env.client.get("/api/products/", params={"ids": ""}).json() == []

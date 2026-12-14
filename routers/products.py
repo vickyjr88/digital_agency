@@ -193,6 +193,7 @@ async def list_products(
     min_commission: Optional[float] = None,
     max_commission: Optional[float] = None,
     is_digital: Optional[bool] = None,
+    ids: Optional[str] = Query(None, max_length=4000),
     sort: str = Query("newest", pattern="^(newest|relevance|price_asc|price_desc)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -220,6 +221,10 @@ async def list_products(
 
     if is_digital is not None:
         query = query.filter(Product.is_digital.is_(is_digital))
+
+    # Particular products, for a shopper's wishlist. Comma separated.
+    if ids is not None:
+        query = query.filter(Product.id.in_([i for i in ids.split(",") if i][:100]))
 
     ranked = None  # ids in best-match order, for a search of the public catalogue
     if search and status == "active":
