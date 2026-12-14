@@ -1,7 +1,7 @@
 # Affiliate Commerce Database Models for Dexter Platform
 # Contact-based e-commerce where customers contact brands directly
 
-from sqlalchemy import Column, String, Integer, DateTime, ForeignKey, Text, JSON, Enum, Boolean, Float, Numeric, CheckConstraint, UniqueConstraint
+from sqlalchemy import Column, String, Integer, DateTime, ForeignKey, Text, JSON, Enum, Boolean, Float, Numeric, CheckConstraint, UniqueConstraint, Date, Index
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -491,6 +491,29 @@ class AffiliateCommission(Base):
     influencer = relationship("InfluencerProfile", backref="commissions")
     product = relationship("Product")
     wallet_transaction = relationship("WalletTransaction", foreign_keys=[wallet_transaction_id])
+
+
+# ============================================================================
+# SHOP EVENTS
+# ============================================================================
+
+class ShopEvent(Base):
+    """Something a shopper did: viewed a product, tapped WhatsApp, added to cart, searched.
+
+    Only the action is kept. There is no address, device or person on it.
+    """
+    __tablename__ = "shop_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    day = Column(Date, nullable=False)  # the day in Nairobi
+    created_at = Column(DateTime, server_default=func.now())
+    kind = Column(String(20), nullable=False)  # view, whatsapp, cart, search
+    product_id = Column(String(36), nullable=True)
+    brand_profile_id = Column(String(36), nullable=True)
+    detail = Column(String(80), nullable=True)  # which WhatsApp button, or what was searched
+    results = Column(Integer, nullable=True)  # how much a search found
+
+    __table_args__ = (Index("ix_shop_events_day_kind", "day", "kind"),)
 
 
 # ============================================================================

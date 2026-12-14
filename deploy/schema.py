@@ -13,7 +13,9 @@ from database.models import Base  # noqa: E402
 from database.social_models import IntegrationAudit, ShopIntegration, SocialPost, SocialSetting  # noqa: E402
 
 # New tables, made here once so the two server processes do not race to create them at startup.
-TABLES = [model.__table__ for model in (ShopIntegration, SocialSetting, SocialPost, IntegrationAudit)]
+TABLES = [model.__table__ for model in (
+    ShopIntegration, SocialSetting, SocialPost, IntegrationAudit, affiliate_models.ShopEvent,
+)]
 
 STATEMENTS = [
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS channel VARCHAR(20)",

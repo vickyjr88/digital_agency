@@ -20,7 +20,7 @@ import database.marketplace_models as mm  # noqa: E402
 import database.social_models  # noqa: E402, F401  (registers the social tables)
 from auth.dependencies import get_current_user  # noqa: E402
 from database.models import Base, Brand, User  # noqa: E402
-from routers import affiliate, brand_profiles, feeds, orders, products, search, seo, social_admin, whatsapp_orders  # noqa: E402
+from routers import affiliate, brand_profiles, feeds, orders, products, search, seo, shop_analytics, social_admin, whatsapp_orders  # noqa: E402
 
 engine = create_engine(f"sqlite:///{DB}", connect_args={"check_same_thread": False})
 Session = sessionmaker(bind=engine)
@@ -62,7 +62,7 @@ def env():
         metadata.drop_all(engine)
     seed()
     app = FastAPI()
-    for module in (search, products, affiliate, brand_profiles, whatsapp_orders, orders, seo, social_admin, feeds):
+    for module in (shop_analytics, search, products, affiliate, brand_profiles, whatsapp_orders, orders, seo, social_admin, feeds):
         app.include_router(module.router)
 
     def get_db():
@@ -74,6 +74,7 @@ def env():
 
     app.dependency_overrides[cfg.get_db] = get_db
     whatsapp_orders._recent.clear()
+    shop_analytics._recent.clear()
 
     class Env:
         client = TestClient(app)
