@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sqlalchemy import text  # noqa: E402
 
 from database import affiliate_models  # noqa: E402, F401  (social_posts points at products)
+from database import store_slugs  # noqa: E402
 from database.config import engine  # noqa: E402
 from database.models import Base  # noqa: E402
 from database.social_models import IntegrationAudit, ShopIntegration, SocialPost, SocialSetting  # noqa: E402
@@ -32,6 +33,7 @@ STATEMENTS = [
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_sent_at TIMESTAMP",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_sends INTEGER",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_tries INTEGER",
+    "ALTER TABLE brand_profiles ADD COLUMN IF NOT EXISTS slug VARCHAR(120)",
 ]
 
 with engine.begin() as connection:
@@ -39,4 +41,5 @@ with engine.begin() as connection:
     for statement in STATEMENTS:
         connection.execute(text(statement))
     Base.metadata.create_all(connection, tables=TABLES)
-print(f"schema up to date ({len(STATEMENTS)} statements, {len(TABLES)} tables checked)")
+    filled = store_slugs.fill(connection)
+print(f"schema up to date ({len(STATEMENTS)} statements, {len(TABLES)} tables checked, {filled} store slugs filled)")
