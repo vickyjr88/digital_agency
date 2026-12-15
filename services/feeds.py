@@ -3,6 +3,10 @@
 One list of products, three CSV files. A platform reads its file on a schedule and then
 fetches the pictures, which we serve ourselves so the addresses never expire and every
 picture is a square JPEG the platforms accept.
+
+Each store also has its own three files, so one store's goods can run on Meta and another's
+on X. A store feed holds every product of that store that can be advertised, the copied-in
+shops' too (they stay out of the shop-wide feeds). The same rules leave the same goods out.
 """
 from __future__ import annotations
 
@@ -16,6 +20,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from PIL import Image, ImageOps
 from sqlalchemy.orm import joinedload
 
+from database import store_slugs
 from database.affiliate_models import BrandProfile, Product
 from services.social.catalogue import DEFAULT_ORIGIN, image_urls, own_goods
 
@@ -64,14 +69,41 @@ REASONS = {
 }
 
 
-def all_products(db):
+def _live(db):
     return (
         db.query(Product)
         .options(joinedload(Product.brand_profile).joinedload(BrandProfile.brand))
-        .filter(Product.status == "active", Product.slug.isnot(None), Product.slug != "", own_goods())
+        .filter(Product.status == "active", Product.slug.isnot(None), Product.slug != "")
         .order_by(Product.id)
-        .all()
     )
+
+
+def all_products(db):
+    """What the shop-wide feeds list: Volt254's own goods."""
+    return _live(db).filter(own_goods()).all()
+
+
+def store_products(db, profile):
+    """What one store's feeds list: all of that store's live goods."""
+    return _live(db).filter(Product.brand_profile_id == profile.id).all()
+
+
+def find_store(db, value: str):
+    """The live store an address names, by slug or by id, or None."""
+    query = (
+        db.query(BrandProfile)
+        .options(joinedload(BrandProfile.brand))
+        .filter(BrandProfile.is_active.is_(True))
+    )
+    return store_slugs.find(query, BrandProfile, value).first()
+
+
+def store_campaign(profile) -> str:
+    return f"catalog-{store_slugs.key(profile)}"
+
+
+def store_feed_url(origin: str, profile, platform: str) -> str:
+    return f"{origin}/feeds/store/{quote(store_slugs.key(profile), safe='')}/{platform}.csv"
 
 
 def left_out(product) -> str | None:
@@ -124,11 +156,11 @@ def picture_link(origin: str, product_id: str, index: int, source: str) -> str:
     return f"{origin}/feeds/img/{quote(product_id, safe='')}/{index}-{picture_version(source)}.jpg"
 
 
-def row_for(product, platform: str, origin: str = DEFAULT_ORIGIN) -> dict:
+def row_for(product, platform: str, origin: str = DEFAULT_ORIGIN, campaign: str = "catalog") -> dict:
     spec = PLATFORMS[platform]
     was, now = product.compare_at_price, product.price
     reduced = was is not None and Decimal(was) > Decimal(now)
-    query = urlencode({"utm_source": spec["source"], "utm_medium": "paid_social", "utm_campaign": "catalog"})
+    query = urlencode({"utm_source": spec["source"], "utm_medium": "paid_social", "utm_campaign": campaign})
     pictures = [
         picture_link(origin, product.id, index, source)
         for index, source in enumerate(image_urls(product)[:MAX_PICTURES])
@@ -150,16 +182,56 @@ def row_for(product, platform: str, origin: str = DEFAULT_ORIGIN) -> dict:
     }
 
 
-def feed_csv(db, platform: str, origin: str = DEFAULT_ORIGIN) -> str:
+def _csv(products, platform: str, origin: str, campaign: str) -> str:
     id_column = PLATFORMS[platform]["id"]
     columns = [id_column if name == "id" else name for name in COLUMNS]
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=columns)
     writer.writeheader()
-    for product in all_products(db):
+    for product in products:
         if left_out(product) is None:
-            writer.writerow(row_for(product, platform, origin))
+            writer.writerow(row_for(product, platform, origin, campaign))
     return out.getvalue()
+
+
+def feed_csv(db, platform: str, origin: str = DEFAULT_ORIGIN) -> str:
+    return _csv(all_products(db), platform, origin, "catalog")
+
+
+def store_feed_csv(db, profile, platform: str, origin: str = DEFAULT_ORIGIN) -> str:
+    return _csv(store_products(db, profile), platform, origin, store_campaign(profile))
+
+
+def store_summaries(db, origin: str = DEFAULT_ORIGIN) -> list:
+    """Each live store that has live goods, with how many are in its feeds and the feed addresses."""
+    profiles = (
+        db.query(BrandProfile)
+        .options(joinedload(BrandProfile.brand))
+        .filter(BrandProfile.is_active.is_(True))
+        .all()
+    )
+    counts: dict = {}
+    for product in _live(db).all():
+        total, listed, brand = counts.get(product.brand_profile_id, (0, 0, 0))
+        reason = left_out(product)
+        counts[product.brand_profile_id] = (total + 1, listed + (reason is None), brand + (reason == "brand"))
+    stores = []
+    for profile in profiles:
+        total, listed, brand = counts.get(profile.id, (0, 0, 0))
+        if not total:
+            continue
+        stores.append({
+            "key": store_slugs.key(profile),
+            "name": profile.brand.name if profile.brand else store_slugs.key(profile),
+            "total": total,
+            "listed": listed,
+            "held_brand": brand,
+            "feeds": [
+                {"platform": key, "label": spec["label"], "url": store_feed_url(origin, profile, key)}
+                for key, spec in PLATFORMS.items()
+            ],
+        })
+    return sorted(stores, key=lambda store: (-store["listed"], store["name"].lower()))
 
 
 def summary(db, origin: str = DEFAULT_ORIGIN) -> dict:
@@ -185,6 +257,7 @@ def summary(db, origin: str = DEFAULT_ORIGIN) -> dict:
             {"reason": reason, "label": label, "count": len(held[reason]), "names": sorted(held[reason])[:50]}
             for reason, label in REASONS.items() if held[reason]
         ],
+        "stores": store_summaries(db, origin),
     }
 
 

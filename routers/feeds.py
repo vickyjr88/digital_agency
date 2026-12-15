@@ -1,4 +1,4 @@
-"""Catalog feeds the ad platforms fetch, and the admin's view of what is in them.
+"""Catalog feeds the ad platforms fetch, shop-wide and per store, and the admin's view of what is in them.
 
 The feeds are public on purpose and carry nothing the shop does not already show. Pictures
 are served only for products that are in a feed, so this cannot be used to fetch anything else.
@@ -31,6 +31,18 @@ def catalog_feed(platform: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="No such feed")
     return Response(
         content=feeds.feed_csv(db, platform),
+        media_type="text/csv; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=900"},
+    )
+
+
+@router.api_route("/seo/feeds/store/{store}/{platform}.csv", methods=["GET", "HEAD"])
+def store_feed(store: str, platform: str, db: Session = Depends(get_db)):
+    profile = feeds.find_store(db, store)
+    if platform not in feeds.PLATFORMS or not profile:
+        raise HTTPException(status_code=404, detail="No such feed")
+    return Response(
+        content=feeds.store_feed_csv(db, profile, platform),
         media_type="text/csv; charset=utf-8",
         headers={"Cache-Control": "public, max-age=900"},
     )

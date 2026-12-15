@@ -6,7 +6,7 @@ import io
 
 from PIL import Image
 
-from database.affiliate_models import Product
+from database.affiliate_models import BrandProfile, Product
 from database.models import User, UserRole
 from services import feeds
 from services.social import http
@@ -132,3 +132,81 @@ def test_other_shops_copied_in_are_not_advertised(env):
         session.close()
     _set(env, "priced", external_source="kype")
     assert "priced" in _rows(env, "meta")
+
+
+def _store_rows(env, store, platform):
+    answer = env.client.get(f"/seo/feeds/store/{store}/{platform}.csv")
+    assert answer.status_code == 200
+    assert answer.headers["content-type"].startswith("text/csv")
+    return {row.get("id") or row.get("sku_id"): row for row in csv.DictReader(io.StringIO(answer.text))}
+
+
+def test_each_store_has_its_own_feeds(env):
+    _sellable(env)
+    _set(env, "second", thumbnail="https://cdn.example.com/s.png")
+    first = _store_rows(env, "store254", "meta")
+    second = _store_rows(env, "second-store", "x")
+    assert list(first) == ["priced"] and list(second) == ["second"]
+    # Same rows as the shop-wide feed, so pixel events match, with the store in the campaign.
+    shop = _rows(env, "meta")["priced"]
+    row = first["priced"]
+    assert {key: value for key, value in row.items() if key != "link"} == {key: value for key, value in shop.items() if key != "link"}
+    assert "utm_source=facebook" in row["link"] and "utm_campaign=catalog-store254" in row["link"]
+    assert "utm_source=x" in second["second"]["link"] and "utm_campaign=catalog-second-store" in second["second"]["link"]
+    assert "sku_id" in _store_rows(env, "store254", "tiktok")["priced"]
+    # The id address works too, and the shop-wide feeds are unchanged.
+    assert list(_store_rows(env, "bp1", "meta")) == ["priced"]
+    assert set(_rows(env, "meta")) == {"priced", "second"}
+    assert env.client.head("/seo/feeds/store/store254/meta.csv").status_code == 200
+    assert env.client.get("/seo/feeds/store/store254/other.csv").status_code == 404
+    assert env.client.get("/seo/feeds/store/no-such-store/meta.csv").status_code == 404
+
+
+def test_store_feeds_hold_the_same_goods_back(env):
+    _sellable(env, name="Jordan 4 Retro")
+    assert _store_rows(env, "store254", "meta") == {}
+    session = env.db()
+    session.get(BrandProfile, "bp2").is_active = False
+    session.commit()
+    session.close()
+    assert env.client.get("/seo/feeds/store/second-store/meta.csv").status_code == 404
+
+
+def test_copied_in_shops_get_store_feeds_but_stay_out_of_the_shop_wide_ones(env, monkeypatch):
+    _sellable(env)
+    _set(env, "priced", external_source="dripemporium", external_id="1")
+    assert "priced" not in _rows(env, "meta")
+    row = _store_rows(env, "store254", "meta")["priced"]
+    assert row["link"].startswith("https://volt254.co.ke/shop/p/priced?")
+    # Its pictures are served, since a store feed lists it.
+    monkeypatch.setattr(http, "fetch_bytes", lambda url, limit=0, timeout=20: _png(300, 300))
+    path = "/seo" + row["image_link"].split("volt254.co.ke", 1)[1]
+    assert env.client.get(path).status_code == 200
+
+
+def test_the_summary_lists_each_stores_feeds(env):
+    _sellable(env)
+    _set(env, "second", name="Nike Air Max 90", thumbnail="https://cdn.example.com/s.png")
+    session = env.db()
+    session.get(User, "creator").role = UserRole.ADMIN
+    session.commit()
+    session.close()
+    env.login("creator")
+    stores = {store["key"]: store for store in env.client.get("/api/admin/feeds").json()["stores"]}
+    assert stores["store254"]["name"] == "Store254"
+    assert stores["store254"]["listed"] == 1 and stores["store254"]["total"] == 3
+    assert stores["store254"]["feeds"][0]["url"] == "https://volt254.co.ke/feeds/store/store254/meta.csv"
+    assert [feed["platform"] for feed in stores["second-store"]["feeds"]] == ["meta", "tiktok", "x"]
+    assert stores["second-store"]["listed"] == 0 and stores["second-store"]["held_brand"] == 1
+
+
+def test_store_feed_rows_have_what_meta_and_x_require(env):
+    _sellable(env)
+    required = ("id", "title", "description", "availability", "condition", "price", "link", "image_link", "brand")
+    for platform in ("meta", "x"):
+        row = _store_rows(env, "store254", platform)["priced"]
+        assert all(row[column] for column in required), platform
+        assert row["availability"] in {"in stock", "out of stock"}
+        assert row["condition"] in {"new", "refurbished", "used"}
+        assert row["price"].endswith(" KES") and len(row["title"]) <= 150
+        assert row["link"].startswith("https://") and row["image_link"].startswith("https://")
