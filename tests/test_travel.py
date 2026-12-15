@@ -70,6 +70,28 @@ def test_cars_link_to_garime_and_keep_internal_fields_out(env, partner):
         assert secret not in text
 
 
+def test_a_car_with_an_out_of_town_rate_shows_both_prices(env, partner):
+    partner.answers["/car-hire/vehicles"] = cars_answer(
+        {**CAR, "slug": "rav4", "outOfCityDailyRateKes": 18500, "locationTown": "Westlands"},
+        {**CAR, "slug": "same", "outOfCityDailyRateKes": 15000},
+        {**CAR, "slug": "none", "outOfCityDailyRateKes": None},
+        CAR,
+    )
+    items = {car["slug"]: car for car in env.client.get("/api/travel/car-hire").json()["items"]}
+    rav4 = items["rav4"]
+    assert rav4["daily_rate"] == "KES 15,000"
+    assert rav4["out_of_town_rate_kes"] == 18500
+    assert rav4["out_of_town_rate"] == "KES 18,500"
+    assert rav4["hire_city"] == "Westlands"
+    for slug in ("same", "none", "bmw-x3"):
+        assert items[slug]["out_of_town_rate"] is None
+        assert items[slug]["out_of_town_rate_kes"] is None
+        assert items[slug]["hire_city"] is None
+    page = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/car-hire"}).text
+    assert "KES 15,000 a day, or KES 18,500 a day if it leaves Westlands.</li>" in page
+    assert page.count("if it leaves") == 1
+
+
 def test_car_filters_are_whitelisted(env, partner):
     partner.answers["/car-hire/vehicles"] = cars_answer(CAR)
     env.client.get("/api/travel/car-hire", params={

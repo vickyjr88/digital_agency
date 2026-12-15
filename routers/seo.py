@@ -430,7 +430,10 @@ def travel_document(origin: str, path: str, query: dict) -> str:
         lines = [
             f'<li><a href="{escape(car["book_url"], quote=True)}">{escape(car["title"])}</a> — '
             f'{escape(" · ".join(str(x) for x in (car["category"], car["year"], car["driver"], car["place"]) if x))}. '
-            f'{escape(car["daily_rate"])} a day.</li>'
+            f'{escape(car["daily_rate"])} a day'
+            + (f', or {escape(car["out_of_town_rate"])} a day if it leaves {escape(car["hire_city"] or "the hire town")}'
+               if car.get("out_of_town_rate") else '')
+            + '.</li>'
             for car in result["items"]
         ]
         partner_name = "gari_me"

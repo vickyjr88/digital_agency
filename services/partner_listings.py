@@ -208,6 +208,9 @@ def car_from(item) -> dict | None:
     slug = str(item.get("slug") or "")
     title = _text(item.get("title"), 120)
     daily = _int(item.get("dailyRateKes"))
+    out_of_town = _int(item.get("outOfCityDailyRateKes"))
+    if out_of_town == daily:
+        out_of_town = None
     if not SLUG.fullmatch(slug) or not title or not daily:
         return None
     photos = [p.get("url") for p in item.get("photos") or [] if isinstance(p, dict)]
@@ -227,6 +230,10 @@ def car_from(item) -> dict | None:
         "seats": _int(item.get("seats")),
         "daily_rate_kes": daily,
         "daily_rate": _kes(daily),
+        # gari_me's rate when the car leaves the town (or county) it is hired in; None when the operator set none.
+        "out_of_town_rate_kes": out_of_town,
+        "out_of_town_rate": _kes(out_of_town) if out_of_town else None,
+        "hire_city": (town or county or None) if out_of_town else None,
         "driver": DRIVER_MODES.get(driver, "Self-drive"),
         "place": place or None,
         "photo": photo,
