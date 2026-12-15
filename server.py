@@ -72,6 +72,7 @@ from routers.external import router as external_router
 from routers.seo import router as seo_router
 from routers.social_admin import router as social_admin_router
 from routers.feeds import router as feeds_router
+from routers.travel import router as travel_router
 
 
 load_dotenv()
@@ -311,6 +312,7 @@ app.include_router(external_router)            # /api/external
 app.include_router(seo_router)                 # /seo/sitemap.xml, /seo/llms.txt, crawler HTML
 app.include_router(social_admin_router)        # /api/admin/connections, /social, /status-kit
 app.include_router(feeds_router)               # /seo/feeds/*.csv for catalog ads, /api/admin/feeds
+app.include_router(travel_router)              # /api/travel/car-hire (gari_me), /api/travel/stays (Mahali Stays)
 
 
 # Security

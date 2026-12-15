@@ -1,0 +1,156 @@
+"""Car hire from gari_me and short stays from Mahali Stays on Volt254."""
+
+import pytest
+
+from services import partner_listings as partners
+
+SHOP = {"host": "volt254.co.ke", "x-forwarded-proto": "https"}
+
+CAR = {
+    "slug": "bmw-x3", "title": "BMW X3", "category": "SUV", "year": 2020, "transmission": "AUTOMATIC",
+    "seats": 5, "dailyRateKes": 15000, "driverMode": "SELF_DRIVE", "locationCounty": "Nairobi",
+    "locationTown": "Nairobi", "registrationPlate": "KDA 123A", "viewCount": 45,
+    "platformCommissionPerDayKes": 900, "operatorId": "op-secret",
+    "photos": [{"url": "https://storage.garime.co.ke/gari-me/hire/a.jpg"}],
+    "operator": {"id": "op-secret", "businessName": "GariMe Rides", "verifiedAt": None},
+}
+STAY = {
+    "id": 7, "slug": "3-bedroom-in-nyali", "code": "BLOCK 1", "title": "3 bedroom in nyali", "property_type": "apartment",
+    "city": "Nyali", "neighbourhood": "Shanzu", "price_per_night": {"amount": 20000, "currency": "KES", "formatted": "KES 20,000"},
+    "max_guests": 8, "bedrooms": 3, "bathrooms": 2, "latitude": -4.02, "longitude": 39.71,
+    "cover": {"w480": "https://mahali.co.ke/rails/a-480.webp", "w800": "https://mahali.co.ke/rails/a-800.webp"},
+    "rating": {"average": 4.83, "count": 6}, "url": "https://evil.example/x",
+}
+
+
+@pytest.fixture()
+def partner(monkeypatch):
+    calls = []
+    answers = {}
+
+    def fake(url, params, timeout=partners.WAIT_SECONDS):
+        calls.append((url, dict(params)))
+        for suffix, answer in answers.items():
+            if url.endswith(suffix):
+                return answer() if callable(answer) else answer
+        return None
+
+    partners.clear_cache()
+    monkeypatch.setattr(partners, "fetch_json", fake)
+
+    class Partner:
+        pass
+
+    Partner.calls = calls
+    Partner.answers = answers
+    yield Partner
+    partners.clear_cache()
+
+
+def cars_answer(*items):
+    return {"items": list(items), "page": 1, "limit": 24, "total": len(items), "totalPages": 1}
+
+
+def stays_answer(*items):
+    return {"data": list(items), "meta": {"page": 1, "per_page": 24, "total": len(items), "pages": 1}}
+
+
+def test_cars_link_to_garime_and_keep_internal_fields_out(env, partner):
+    partner.answers["/car-hire/vehicles"] = cars_answer(CAR, {**CAR, "slug": "Bad Slug!"}, {**CAR, "slug": "free", "dailyRateKes": 0})
+    body = env.client.get("/api/travel/car-hire").json()
+    assert body["ok"] is True
+    assert [car["slug"] for car in body["items"]] == ["bmw-x3"]
+    car = body["items"][0]
+    assert car["book_url"] == "https://garime.co.ke/hire/bmw-x3?utm_source=volt254&utm_medium=partner&utm_campaign=car-hire"
+    assert car["daily_rate"] == "KES 15,000"
+    assert car["photo"].startswith("https://garime.co.ke/_next/image?url=https%3A%2F%2Fstorage.garime.co.ke%2F")
+    assert car["photo"].endswith("&w=640&q=75")
+    text = str(body)
+    for secret in ("KDA 123A", "op-secret", "900", "viewCount"):
+        assert secret not in text
+
+
+def test_car_filters_are_whitelisted(env, partner):
+    partner.answers["/car-hire/vehicles"] = cars_answer(CAR)
+    env.client.get("/api/travel/car-hire", params={
+        "q": "  bmw   x3 ", "county": "Mombasa", "category": "SUV", "driver": "WITH_DRIVER", "sort": "price_asc", "page": 2,
+    })
+    env.client.get("/api/travel/car-hire", params={"county": "Atlantis", "category": "TANK", "driver": "BOTH", "sort": "drop table"})
+    first, second = partner.calls[0][1], partner.calls[1][1]
+    assert first == {"page": 2, "limit": 24, "q": "bmw x3", "locationCounty": "Mombasa", "category": "SUV", "driverMode": "WITH_DRIVER", "sort": "price_asc"}
+    assert second == {"page": 1, "limit": 24}
+
+
+def test_answers_are_kept_and_the_last_good_one_shows_when_garime_is_down(env, partner, monkeypatch):
+    partner.answers["/car-hire/vehicles"] = cars_answer(CAR)
+    assert len(env.client.get("/api/travel/car-hire").json()["items"]) == 1
+    env.client.get("/api/travel/car-hire")
+    assert len(partner.calls) == 1  # second answer came from the cache
+    partner.answers["/car-hire/vehicles"] = None
+    monkeypatch.setattr(partners, "FRESH_SECONDS", 0)
+    body = env.client.get("/api/travel/car-hire").json()
+    assert body["ok"] is True and body["items"][0]["slug"] == "bmw-x3"
+    assert len(partner.calls) == 2
+
+
+def test_car_hire_says_so_when_garime_cannot_be_reached(env, partner):
+    body = env.client.get("/api/travel/car-hire").json()
+    assert body["ok"] is False
+    assert body["items"] == []
+    assert body["browse_url"] == "https://garime.co.ke/hire?utm_source=volt254&utm_medium=partner&utm_campaign=car-hire"
+
+
+def test_stays_link_to_mahali_with_dates_and_drop_their_own_url(env, partner):
+    partner.answers["/properties"] = stays_answer(STAY, {**STAY, "slug": "x", "price_per_night": None})
+    partner.answers["/destinations"] = {"data": [{"name": "Nyali", "count": 30, "from": {"amount": 3500}}]}
+    body = env.client.get("/api/travel/stays", params={"check_in": "2099-01-10", "check_out": "2099-01-12", "guests": 4, "type": "villa", "city": "Nyali"}).json()
+    assert body["ok"] is True
+    assert len(body["items"]) == 1
+    stay = body["items"][0]
+    assert stay["book_url"] == (
+        "https://mahali.co.ke/properties/3-bedroom-in-nyali?utm_source=volt254&utm_medium=partner&utm_campaign=short-stays"
+        "&check_in=2099-01-10&check_out=2099-01-12&guests=4"
+    )
+    assert stay["nightly"] == "KES 20,000"
+    assert stay["photo"] == "https://mahali.co.ke/rails/a-800.webp"
+    assert stay["rating"] == {"average": 4.8, "count": 6}
+    assert "evil.example" not in str(body)
+    assert body["options"]["destinations"] == [{"name": "Nyali", "count": 30, "from": "KES 3,500"}]
+    params = [p for url, p in partner.calls if url.endswith("/properties")][0]
+    assert params == {"page": 1, "per_page": 24, "city": "Nyali", "guests": 4, "property_type": "villa", "check_in": "2099-01-10", "check_out": "2099-01-12"}
+
+
+def test_stay_filters_drop_bad_values(env, partner):
+    partner.answers["/properties"] = stays_answer(STAY)
+    env.client.get("/api/travel/stays", params={"city": "<script>", "type": "castle", "check_in": "2099-01-12", "check_out": "2099-01-10"})
+    params = [p for url, p in partner.calls if url.endswith("/properties")][0]
+    assert params == {"page": 1, "per_page": 24}
+
+
+def test_crawler_pages_list_the_partner_listings(env, partner):
+    partner.answers["/car-hire/vehicles"] = cars_answer(CAR)
+    partner.answers["/properties"] = stays_answer({**STAY, "title": "Tom & <Jerry> villa"})
+    cars = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/car-hire"}).text
+    assert "<h1>Car hire in Kenya</h1>" in cars
+    assert "https://garime.co.ke/hire/bmw-x3?utm_source=volt254" in cars
+    assert '<link rel="canonical" href="https://volt254.co.ke/car-hire">' in cars
+    assert 'content="index, follow' in cars
+    stays = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/stays?city=Nyali"}).text
+    assert "<h1>Short stays in Kenya</h1>" in stays
+    assert "Tom &amp; &lt;Jerry&gt; villa" in stays
+    assert 'content="noindex, follow"' in stays
+
+
+def test_crawler_page_still_answers_when_partner_is_down(env, partner):
+    page = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/stays"})
+    assert page.status_code == 200
+    assert "not available right now" in page.text
+    assert "https://mahali.co.ke/stays?utm_source=volt254" in page.text
+
+
+def test_sitemap_and_robots_list_the_travel_pages(env, partner):
+    sitemap = env.client.get("/seo/sitemap.xml", headers=SHOP).text
+    assert "https://volt254.co.ke/car-hire</loc>" in sitemap
+    assert "https://volt254.co.ke/stays</loc>" in sitemap
+    robots = env.client.get("/seo/robots.txt", headers=SHOP).text
+    assert "Allow: /car-hire" in robots and "Allow: /stays" in robots

@@ -21,6 +21,7 @@ from database import store_slugs
 from database.affiliate_models import BrandProfile, Product
 from database.config import get_db
 from services import og_cards
+from services import partner_listings as partners
 from services.social import http as social_http
 
 router = APIRouter(prefix="/seo", tags=["SEO"])
@@ -405,12 +406,74 @@ INDEX = "index, follow, max-image-preview:large, max-snippet:-1, max-video-previ
 NOINDEX = "noindex, follow"
 
 
+CAR_HIRE_INTRO = (
+    "Hire a car in Kenya on Volt254: saloons, SUVs, vans and 4x4s from fleet operators on gari_me, "
+    "our sister company. Pick a car here and book it with the operator on gari_me. "
+    "The quote, the agreement and the deposit are the operator's."
+)
+STAYS_INTRO = (
+    "Short stays in Kenya on Volt254: apartments, studios, villas and cottages from Mahali Stays, "
+    "our sister company, in Nairobi, Mombasa, Diani and more. Pick a place here and book it on Mahali Stays."
+)
+
+
+def travel_document(origin: str, path: str, query: dict) -> str:
+    """The car hire or short stays page for crawlers: the first page of listings, each linking to where it is booked."""
+    cars = path == "/car-hire"
+    url = f"{origin}{path}"
+    narrowed = any(query.get(key) for key in ("q", "county", "category", "driver", "sort", "city", "guests", "type", "check_in", "check_out", "page"))
+    if cars:
+        result = partners.cars({})
+        title = "Car hire in Kenya | Volt254"
+        description = "Hire a car in Kenya: saloons, SUVs, vans and 4x4s from operators on gari_me. Book with the operator. Daily rates in KES."
+        intro = CAR_HIRE_INTRO
+        lines = [
+            f'<li><a href="{escape(car["book_url"], quote=True)}">{escape(car["title"])}</a> — '
+            f'{escape(" · ".join(str(x) for x in (car["category"], car["year"], car["driver"], car["place"]) if x))}. '
+            f'{escape(car["daily_rate"])} a day.</li>'
+            for car in result["items"]
+        ]
+        partner_name = "gari_me"
+    else:
+        result = partners.stays({})
+        title = "Short stays in Kenya | Volt254"
+        description = "Short-stay apartments, studios and villas in Kenya from Mahali Stays. Book on Mahali Stays. Nightly prices in KES."
+        intro = STAYS_INTRO
+        lines = [
+            f'<li><a href="{escape(stay["book_url"], quote=True)}">{escape(stay["title"])}</a> — '
+            f'{escape(" · ".join(str(x) for x in (stay["type"], stay["area"], stay["city"]) if x))}. '
+            f'Up to {stay["guests"] or 1} guests. {escape(stay["nightly"])} a night.</li>'
+            for stay in result["items"]
+        ]
+        partner_name = "Mahali Stays"
+    if lines:
+        listing = f"<ul>{''.join(lines)}</ul>"
+        more = f"<p>Showing {len(lines)} of {result['total']}. More on <a href=\"{escape(result['browse_url'], quote=True)}\">{partner_name}</a>.</p>" if result["total"] > len(lines) else ""
+    else:
+        listing = f"<p>The list is not available right now. See it on <a href=\"{escape(result['browse_url'], quote=True)}\">{partner_name}</a>.</p>"
+        more = ""
+    body = f"""<main>
+<nav aria-label="Breadcrumb"><a href="{escape(origin, quote=True)}/shop">Volt254</a> / {escape(title.split(" |")[0])}</nav>
+<h1>{escape(title.split(" |")[0])}</h1>
+<p class="answer-lead">{escape(intro)}</p>
+{listing}
+{more}
+</main>"""
+    data = {
+        "@context": "https://schema.org",
+        "@graph": [online_store(origin), {"@type": "CollectionPage", "name": title.split(" |")[0], "url": url, "description": description}],
+    }
+    return document(origin, title, description, url, NOINDEX if narrowed else INDEX, data, body)
+
+
 @router.get("/robots.txt")
 def robots(request: Request):
     origin = public_origin(request)
     lines = [
         "User-agent: *",
         "Allow: /shop",
+        "Allow: /car-hire",
+        "Allow: /stays",
         "Allow: /privacy",
         "Allow: /terms",
         "Allow: /llms.txt",
@@ -451,7 +514,8 @@ def robots(request: Request):
 def sitemap(request: Request, db: Session = Depends(get_db)):
     origin = public_origin(request)
     today = datetime.now(timezone.utc).date().isoformat()
-    urls = [(f"{origin}/shop", today, "daily", "1.0"), (f"{origin}/shop/stores", today, "weekly", "0.6")]
+    urls = [(f"{origin}/shop", today, "daily", "1.0"), (f"{origin}/shop/stores", today, "weekly", "0.6"),
+            (f"{origin}/car-hire", today, "daily", "0.7"), (f"{origin}/stays", today, "daily", "0.7")]
     for path in ("/privacy", "/terms"):
         urls.append((f"{origin}{path}", today, "yearly", "0.2"))
     categories = sorted({row[0] for row in db.query(Product.category).filter(Product.status == "active", Product.category.isnot(None), Product.category != "").distinct()})
@@ -697,6 +761,9 @@ def html_page(request: Request, db: Session = Depends(get_db)):
                      image=f"{origin}/og/category/{quote(category, safe='')}.png" if category else None, card=bool(category)),
             media_type="text/html",
         )
+
+    if path in ("/car-hire", "/stays"):
+        return Response(travel_document(origin, path, query), media_type="text/html")
 
     # Anything else stays on the JavaScript app. 430 tells nginx to serve that shell.
     return Response(status_code=430)
