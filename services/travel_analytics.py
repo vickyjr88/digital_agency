@@ -5,7 +5,6 @@ admin Analytics page. Booking happens on the partner's site, so a tap that opens
 or a place there is the last thing Volt254 can see.
 """
 
-import re
 from collections import Counter, defaultdict
 from datetime import timedelta
 
@@ -17,8 +16,6 @@ from services.shop_analytics import clean_term, today
 
 SECTIONS = {"car-hire": "gari_me", "stays": "Mahali Stays"}
 KINDS = ("visit", "open", "browse", "search", "filter")
-SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,119}$")
-DATES = ("check_in", "check_out")
 
 
 def _filter_label(section: str, name: str, value: str):
@@ -41,8 +38,8 @@ def _filter_label(section: str, name: str, value: str):
         return f"type={value}"
     if name == "sort" and value in partners.STAY_SORTS:
         return f"sort={value}"
-    if name in DATES:
-        return "dates"  # that dates were picked, not which
+    if name == "check_in":
+        return "dates"  # that dates were picked, not which; check-out alone is not counted again
     return None
 
 
@@ -52,7 +49,7 @@ def record(db, section, kind, item=None, label=None, detail=None, results=None) 
         return False
     if kind == "open":
         item = (item or "").strip().lower()
-        if not SLUG.match(item):
+        if not partners.SLUG.fullmatch(item):  # the partners' own slugs
             return False
         label = " ".join((label or "").split())[:120] or None
     else:

@@ -532,7 +532,7 @@ class TravelEvent(Base):
     created_at = Column(DateTime, server_default=func.now())
     section = Column(String(10), nullable=False)  # car-hire or stays
     kind = Column(String(10), nullable=False)  # visit, open, browse, search, filter
-    item = Column(String(120), nullable=True)  # the car's or place's slug on the partner's site
+    item = Column(String(160), nullable=True)  # the car's or place's slug on the partner's site
     label = Column(String(120), nullable=True)  # its name as shown, for the report
     detail = Column(String(80), nullable=True)  # what was searched, or the filter as name=value
     results = Column(Integer, nullable=True)  # how much a search found

@@ -33,7 +33,7 @@ class ShopAction(BaseModel):
 class TravelAction(BaseModel):
     section: Literal["car-hire", "stays"]
     kind: Literal["visit", "open", "browse", "search", "filter"]
-    item: Optional[str] = Field(None, max_length=120)
+    item: Optional[str] = Field(None, max_length=160)
     label: Optional[str] = Field(None, max_length=200)
     detail: Optional[str] = Field(None, max_length=200)
     results: Optional[int] = Field(None, ge=0, le=100000)
