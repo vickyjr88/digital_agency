@@ -163,3 +163,21 @@ def test_every_visit_to_an_old_id_address_is_redirected(env):
         follow_redirects=False,
     )
     assert unknown.status_code == 430
+
+
+def test_deploy_fills_slugs_for_stores_saved_before_slugs(env):
+    from sqlalchemy import text
+
+    from database import store_slugs
+
+    add_store(env, "a1", "Drip emporium", product=False)
+    add_store(env, "b2", "Drip Emporium", product=False)
+    add_store(env, "c3", "Volt254", product=False)
+    session = env.db()
+    session.execute(text("UPDATE brand_profiles SET slug = NULL WHERE id IN ('a1', 'b2')"))
+    assert store_slugs.fill(session.connection()) == 2
+    assert store_slugs.fill(session.connection()) == 0  # safe to run on every deploy
+    slugs = dict(session.execute(text("SELECT id, slug FROM brand_profiles")).fetchall())
+    session.commit()
+    session.close()
+    assert slugs == {"a1": "drip-emporium", "b2": "drip-emporium-2", "c3": "volt254"}

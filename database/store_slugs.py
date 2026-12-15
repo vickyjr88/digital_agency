@@ -60,6 +60,26 @@ def find(query, model, value: str):
     return query.filter((model.slug == value.lower()) | (model.id == value))
 
 
+def fill(connection) -> int:
+    """Give every store without a slug one from its brand name, oldest first (-2, -3 for repeats).
+
+    Run on every deploy, after the slug column exists. Stores that have a slug keep it.
+    """
+    rows = connection.execute(text(
+        "SELECT bp.id, b.name FROM brand_profiles bp LEFT JOIN brands b ON b.id = bp.brand_id "
+        "WHERE bp.slug IS NULL OR bp.slug = '' ORDER BY bp.created_at, bp.id"
+    )).fetchall()
+    used = {row[0] for row in connection.execute(text(
+        "SELECT slug FROM brand_profiles WHERE slug IS NOT NULL AND slug <> ''"
+    ))}
+    for profile_id, name in rows:
+        slug = unique_slug(lambda candidate: candidate in used, name)
+        used.add(slug)
+        connection.execute(text("UPDATE brand_profiles SET slug = :slug WHERE id = :id"), {"slug": slug, "id": profile_id})
+    connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_brand_profiles_slug ON brand_profiles (slug)"))
+    return len(rows)
+
+
 def _taken_on(connection, exclude_id: str | None, pending: set):
     def taken(slug: str) -> bool:
         if slug in pending:
