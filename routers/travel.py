@@ -4,6 +4,8 @@ Volt254 lists them; booking happens on the partner's site. See services/partner_
 """
 from __future__ import annotations
 
+from typing import Optional
+
 from fastapi import APIRouter, Query, Response
 
 from services import partner_listings as partners
@@ -16,11 +18,11 @@ CACHE = "public, max-age=300"
 @router.get("/car-hire")
 def car_hire(
     response: Response,
-    q: str | None = Query(None, max_length=100),
-    county: str | None = None,
-    category: str | None = None,
-    driver: str | None = None,
-    sort: str | None = None,
+    q: Optional[str] = Query(None, max_length=100),
+    county: Optional[str] = None,
+    category: Optional[str] = None,
+    driver: Optional[str] = None,
+    sort: Optional[str] = None,
     page: int = Query(1, ge=1, le=partners.MAX_PAGE),
 ):
     response.headers["Cache-Control"] = CACHE
@@ -39,12 +41,12 @@ def car_hire(
 @router.get("/stays")
 def short_stays(
     response: Response,
-    city: str | None = Query(None, max_length=60),
-    guests: int | None = Query(None, ge=1, le=20),
-    type: str | None = None,
-    sort: str | None = None,
-    check_in: str | None = None,
-    check_out: str | None = None,
+    city: Optional[str] = Query(None, max_length=60),
+    guests: Optional[int] = Query(None, ge=1, le=20),
+    type: Optional[str] = None,
+    sort: Optional[str] = None,
+    check_in: Optional[str] = None,
+    check_out: Optional[str] = None,
     page: int = Query(1, ge=1, le=partners.MAX_PAGE),
 ):
     response.headers["Cache-Control"] = CACHE
