@@ -6,22 +6,16 @@ from __future__ import annotations
 
 import json
 import re
-import threading
-import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from html import escape
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from fastapi import APIRouter, Depends, Request, Response
-from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session, joinedload
 
-from database import store_slugs
 from database.affiliate_models import BrandProfile, Product
 from database.config import get_db
-from services import og_cards
-from services.social import http as social_http
 
 router = APIRouter(prefix="/seo", tags=["SEO"])
 
@@ -148,18 +142,6 @@ def storefronts(db: Session):
 
 def product_path(slug: str) -> str:
     return f"/shop/p/{quote(slug, safe='')}"
-
-
-def store_path(profile) -> str:
-    """/shop/store/drip-emporium. A store saved before slugs existed keeps its id address."""
-    return store_slugs.path(profile)
-
-
-def version(value) -> str:
-    """A short stamp for a picture address, so a changed store gets a fresh preview on Facebook."""
-    if isinstance(value, datetime):
-        return str(int(value.replace(tzinfo=value.tzinfo or timezone.utc).timestamp()))
-    return "1"
 
 
 def price_line(product) -> str:
@@ -332,14 +314,8 @@ def brand_name(product) -> str | None:
     return None
 
 
-def document(origin, title, description, canonical, robots, data, body, image=None, share_url=None, card=False) -> str:
-    # card=True: the image is a 1200 x 630 link preview drawn for this page, so its size is known.
-    sized = card or not image
+def document(origin, title, description, canonical, robots, data, body, image=None, share_url=None) -> str:
     image = image or f"{origin}/volt254-og.png"
-    size_tags = (
-        '<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n'
-        if sized else ""
-    )
     return f"""<!doctype html>
 <html lang="en-KE">
 <head>
@@ -356,7 +332,6 @@ def document(origin, title, description, canonical, robots, data, body, image=No
 <meta property="og:type" content="website">
 <meta property="og:url" content="{escape(share_url or canonical, quote=True)}">
 <meta property="og:image" content="{escape(image, quote=True)}">
-{size_tags}<meta property="og:image:alt" content="{escape(title)}">
 <meta property="og:locale" content="en_KE">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{escape(title)}">
@@ -377,9 +352,10 @@ def product_document(origin: str, product, ref: str = "") -> str:
     # A referral code stays in the share address, not the search address.
     share_url = f"{url}?ref={ref}" if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", ref) else url
     description = plain(product.description, 155) or plain(offer_sentence(product), 155)
-    photo = product_photo(product)
-    image = f"{origin}/og/product/{quote(product.slug, safe='')}.png?v={version(product.updated_at)}"
-    image_html = f'<img src="{escape(photo, quote=True)}" alt="{escape(product.name, quote=True)}">' if photo else ""
+    image = signed(product.thumbnail)
+    if not image and product.images:
+        image = signed(product.images[0])
+    image_html = f'<img src="{escape(image, quote=True)}" alt="{escape(product.name, quote=True)}">' if image else ""
     digital = " Digital download." if product.is_digital else ""
     title = plain(f"{product.name} | Volt254", 70)
     body = f"""
@@ -398,7 +374,7 @@ def product_document(origin: str, product, ref: str = "") -> str:
 </article>
 </main>
 """
-    return document(origin, title, description, url, INDEX, product_graph(origin, product), body, image=image, share_url=share_url, card=True)
+    return document(origin, title, description, url, INDEX, product_graph(origin, product), body, image=image, share_url=share_url)
 
 
 INDEX = "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
@@ -460,7 +436,7 @@ def sitemap(request: Request, db: Session = Depends(get_db)):
     for product in active_products(db).all():
         urls.append((f"{origin}{product_path(product.slug)}", lastmod(product.updated_at or product.created_at), "weekly", "0.8"))
     for profile, _count in storefronts(db):
-        urls.append((f"{origin}{store_path(profile)}", lastmod(profile.updated_at), "weekly", "0.5"))
+        urls.append((f"{origin}/shop/store/{quote(profile.id, safe='')}", lastmod(profile.updated_at), "weekly", "0.5"))
     body = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for loc, modified, freq, priority in urls:
         body.append("<url>")
@@ -498,7 +474,7 @@ def llms_text(origin: str, db: Session, full: bool) -> str:
         name = profile.brand.name if profile.brand else "Store"
         about = plain(profile.business_description, 180)
         extra = f" {about}" if about else ""
-        lines.append(f"- [{name}]({origin}{store_path(profile)}): {count} products.{extra}")
+        lines.append(f"- [{name}]({origin}/shop/store/{quote(profile.id, safe='')}): {count} products.{extra}")
     lines.extend(["", "## Products"])
     limit = 2000 if full else 160
     for product in products:
@@ -563,17 +539,14 @@ def html_page(request: Request, db: Session = Depends(get_db)):
 
     store_match = re.fullmatch(r"/shop/store/([^/]+)", path)
     if store_match:
-        asked = store_match.group(1)
-        profile = find_store(db, asked)
+        profile = (
+            db.query(BrandProfile)
+            .options(joinedload(BrandProfile.brand))
+            .filter(BrandProfile.id == store_match.group(1), BrandProfile.is_active.is_(True))
+            .first()
+        )
         if not profile or not profile.brand:
             return Response(status_code=430)
-        if profile.slug and asked != profile.slug:
-            # Old id addresses are indexed. Send them, and their ranking, to the slug address for good.
-            target = f"{origin}{store_path(profile)}"
-            ref = query.get("ref", "")
-            if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", ref):
-                target += f"?ref={ref}"
-            return RedirectResponse(target, status_code=301, headers={"Cache-Control": "public, max-age=86400"})
         name = profile.brand.name
         products = active_products(db).filter(Product.brand_profile_id == profile.id).all()
         if not products:
@@ -583,8 +556,7 @@ def html_page(request: Request, db: Session = Depends(get_db)):
             for product in products
         )
         about = plain(profile.business_description, 500) or f"{name} sells on Volt254 in Kenya."
-        url = f"{origin}{store_path(profile)}"
-        image = f"{origin}/og/store/{quote(store_slugs.key(profile), safe='')}.png?v={version(profile.updated_at)}"
+        url = f"{origin}/shop/store/{quote(profile.id, safe='')}"
         body = f"""<main>
 <nav aria-label="Breadcrumb"><a href="{escape(origin, quote=True)}/shop">Shop</a> / {escape(name)}</nav>
 <h1>{escape(name)} on Volt254</h1>
@@ -599,16 +571,13 @@ def html_page(request: Request, db: Session = Depends(get_db)):
                 {"@type": "CollectionPage", "name": name, "url": url, "description": about},
             ],
         }
-        return Response(
-            document(origin, f"{name} | Volt254", plain(about, 155), url, INDEX, data, body, image=image, card=True),
-            media_type="text/html",
-        )
+        return Response(document(origin, f"{name} | Volt254", plain(about, 155), url, INDEX, data, body), media_type="text/html")
 
     if path == "/shop/stores":
         url = f"{origin}/shop/stores"
         description = "Every store on Volt254, an online shop for Kenya. Browse their products and order on WhatsApp."
         items = "\n".join(
-            f'<li><a href="{escape(origin + store_path(profile), quote=True)}">{escape(profile.brand.name)}</a> — {count} product{"" if count == 1 else "s"}</li>'
+            f'<li><a href="{escape(origin, quote=True)}/shop/store/{quote(profile.id, safe="")}">{escape(profile.brand.name)}</a> — {count} product{"" if count == 1 else "s"}</li>'
             for profile, count in sorted(storefronts(db), key=lambda row: -row[1])
             if profile.brand
         )
@@ -625,11 +594,7 @@ def html_page(request: Request, db: Session = Depends(get_db)):
                 {"@type": "CollectionPage", "name": "Stores on Volt254", "url": url, "description": description},
             ],
         }
-        return Response(
-            document(origin, "All stores | Volt254", description, url, INDEX, data, body,
-                     image=f"{origin}/og/stores.png", card=True),
-            media_type="text/html",
-        )
+        return Response(document(origin, "All stores | Volt254", description, url, INDEX, data, body), media_type="text/html")
 
     if path == "/shop":
         category = query.get("cat") or ""
@@ -676,142 +641,9 @@ def html_page(request: Request, db: Session = Depends(get_db)):
 </section>
 </main>"""
         return Response(
-            document(origin, title, plain(description, 155), canonical, robots, graph_shop(origin, listed, categories), body,
-                     image=f"{origin}/og/category/{quote(category, safe='')}.png" if category else None, card=bool(category)),
+            document(origin, title, plain(description, 155), canonical, robots, graph_shop(origin, listed, categories), body),
             media_type="text/html",
         )
 
     # Anything else stays on the JavaScript app. 430 tells nginx to serve that shell.
     return Response(status_code=430)
-
-
-# ---------------------------------------------------------------------------
-# Link preview pictures. nginx serves them at volt254.co.ke/og/... from /seo/og/...
-# ---------------------------------------------------------------------------
-
-PREVIEW_SECONDS = 6 * 3600
-PREVIEW_LIMIT = 300
-_previews: dict = {}
-_previews_lock = threading.Lock()
-
-
-def find_store(db: Session, value: str):
-    query = db.query(BrandProfile).options(joinedload(BrandProfile.brand)).filter(BrandProfile.is_active.is_(True))
-    return store_slugs.find(query, BrandProfile, value).first()
-
-
-def product_photo(product) -> str | None:
-    photo = signed(product.thumbnail)
-    if not photo and product.images:
-        photo = signed(product.images[0])
-    return photo
-
-
-def _fetch(url: str) -> bytes | None:
-    """Tests replace this. A slow picture is left out rather than holding up the preview."""
-    return social_http.fetch_bytes(url, limit=8_000_000, timeout=6)
-
-
-def _photos(products) -> list[bytes]:
-    return og_cards.fetch_all([product_photo(product) for product in products], _fetch)
-
-
-def _png(key: tuple, draw) -> Response:
-    now = time.monotonic()
-    with _previews_lock:
-        found = _previews.get(key)
-    if found and now - found[0] < PREVIEW_SECONDS:
-        data = found[1]
-    else:
-        data = draw()
-        with _previews_lock:
-            if len(_previews) >= PREVIEW_LIMIT:
-                for old in sorted(_previews, key=lambda item: _previews[item][0])[: PREVIEW_LIMIT // 4]:
-                    _previews.pop(old, None)
-            _previews[key] = (now, data)
-    return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
-
-
-def _count(number: int, word: str) -> str:
-    return f"{number:,} {word}{'' if number == 1 else 's'}"
-
-
-def _short(origin: str) -> str:
-    return origin.split("://", 1)[-1]
-
-
-@router.get("/og/store/{key}.png", response_model=None)
-def store_preview(key: str, request: Request, db: Session = Depends(get_db)):
-    profile = find_store(db, key)
-    if not profile or not profile.brand:
-        return Response(status_code=404)
-    origin = public_origin(request)
-    products = active_products(db).filter(Product.brand_profile_id == profile.id)
-    total = products.count()
-
-    def draw():
-        detail = _count(total, "product")
-        place = plain(profile.business_location, 48)
-        if place:
-            detail += f" · {place}"
-        logo = _fetch(signed(profile.brand.logo_url)) if profile.brand.logo_url and signed(profile.brand.logo_url) else None
-        return og_cards.render(
-            "Store on Volt254", profile.brand.name, detail, f"{_short(origin)}{store_path(profile)}",
-            _photos(products.limit(og_cards.PHOTO_LIMIT).all()), logo=logo,
-        )
-
-    return _png(("store", profile.id, version(profile.updated_at), total), draw)
-
-
-@router.get("/og/category/{name}.png", response_model=None)
-def category_preview(name: str, request: Request, db: Session = Depends(get_db)):
-    products = active_products(db).filter(Product.category == name)
-    total = products.count()
-    if not total:
-        return Response(status_code=404)
-    origin = public_origin(request)
-
-    def draw():
-        return og_cards.render(
-            "Shop by category", f"{name} in Kenya", f"{_count(total, 'product')} · Order on WhatsApp",
-            f"{_short(origin)}/shop?cat={name}", _photos(products.limit(og_cards.PHOTO_LIMIT).all()),
-        )
-
-    return _png(("category", name, total), draw)
-
-
-@router.get("/og/product/{slug}.png", response_model=None)
-def product_preview(slug: str, request: Request, db: Session = Depends(get_db)):
-    product = active_products(db).filter(Product.slug == slug).first()
-    if not product:
-        return Response(status_code=404)
-    origin = public_origin(request)
-
-    def draw():
-        kicker = product.category or "Volt254"
-        return og_cards.render(
-            kicker, product.name, "", f"{_short(origin)}{product_path(product.slug)}",
-            _photos([product]), price=price_line(product),
-        )
-
-    return _png(("product", product.id, version(product.updated_at)), draw)
-
-
-@router.get("/og/stores.png", response_model=None)
-def stores_preview(request: Request, db: Session = Depends(get_db)):
-    shops = sorted(storefronts(db), key=lambda row: -row[1])
-    origin = public_origin(request)
-
-    def draw():
-        # One product from each of the biggest stores.
-        picks = []
-        for profile, _count_ in shops[: og_cards.PHOTO_LIMIT]:
-            first = active_products(db).filter(Product.brand_profile_id == profile.id).first()
-            if first:
-                picks.append(first)
-        return og_cards.render(
-            "Volt254 stores", "Every store on Volt254", f"{_count(len(shops), 'store')} · Browse and order on WhatsApp",
-            f"{_short(origin)}/shop/stores", _photos(picks),
-        )
-
-    return _png(("stores", len(shops)), draw)

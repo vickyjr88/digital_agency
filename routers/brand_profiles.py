@@ -255,7 +255,6 @@ async def list_storefronts(
 
         results.append({
             "id": profile.id,
-            "slug": store_slugs.key(profile),
             "brand_id": profile.brand_id,
             "brand_name": profile.brand.name if profile.brand else None,
             "business_description": profile.business_description,

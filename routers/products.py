@@ -19,7 +19,6 @@ from core.minio_service import (
 )
 
 from services import search as catalogue_search
-from database import store_slugs
 
 ALLOWED_IMAGE_MIME_TYPES = {
     "image/jpeg",
@@ -296,7 +295,6 @@ async def list_products(
             active_affiliates_count=p.active_affiliates_count or 0,
             pending_approvals_count=0,
             brand_profile_id=p.brand_profile_id,
-            brand_profile_slug=store_slugs.key(p.brand_profile) if p.brand_profile else None,
             brand_name=brand_name,
             brand_whatsapp_number=p.brand_profile.whatsapp_number if p.brand_profile else None,
             description=p.description,
@@ -580,15 +578,14 @@ async def get_storefront(
     """
     from database.models import Brand
 
-    # The address may hold the store's slug or, for older links, its id.
-    profile = store_slugs.find(
-        db.query(BrandProfile).filter(BrandProfile.is_active == True), BrandProfile, brand_profile_id
+    profile = db.query(BrandProfile).filter(
+        BrandProfile.id == brand_profile_id,
+        BrandProfile.is_active == True
     ).first()
 
     if not profile:
         raise HTTPException(status_code=404, detail="Storefront not found")
 
-    brand_profile_id = profile.id
     brand_name = profile.brand.name if profile.brand else None
 
     # Products query
@@ -623,7 +620,6 @@ async def get_storefront(
     return {
         "brand_profile": {
             "id": profile.id,
-            "slug": store_slugs.key(profile),
             "brand_id": profile.brand_id,
             "brand_name": brand_name,
             "business_description": profile.business_description,

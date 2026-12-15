@@ -12,8 +12,7 @@ def test_sitemap_lists_active_products_on_the_shop_origin(env):
     assert "https://volt254.co.ke/shop/p/priced</loc>" in body
     assert "https://volt254.co.ke/shop/p/ebook</loc>" in body
     assert "https://volt254.co.ke/shop?cat=Computers</loc>" in body
-    assert "https://volt254.co.ke/shop/store/store254</loc>" in body
-    assert "/shop/store/bp1<" not in body
+    assert "https://volt254.co.ke/shop/store/bp1</loc>" in body
     assert "www.volt254.co.ke" not in body
 
 
@@ -89,7 +88,7 @@ def test_filtered_shop_is_not_indexed(env):
 def test_stores_page_lists_each_store(env):
     page = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/shop/stores"}).text
     assert "All stores | Volt254" in page
-    assert 'href="https://volt254.co.ke/shop/store/store254"' in page
+    assert 'href="https://volt254.co.ke/shop/store/bp1"' in page
     sitemap = env.client.get("/seo/sitemap.xml", headers=SHOP).text
     assert "https://volt254.co.ke/shop/stores</loc>" in sitemap
 
