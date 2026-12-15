@@ -463,7 +463,8 @@ def travel_document(origin: str, path: str, query: dict) -> str:
         "@context": "https://schema.org",
         "@graph": [online_store(origin), {"@type": "CollectionPage", "name": title.split(" |")[0], "url": url, "description": description}],
     }
-    return document(origin, title, description, url, NOINDEX if narrowed else INDEX, data, body)
+    image = f"{origin}/og/{'car-hire' if cars else 'stays'}.png"
+    return document(origin, title, description, url, NOINDEX if narrowed else INDEX, data, body, image=image, card=True)
 
 
 @router.get("/robots.txt")
@@ -899,3 +900,32 @@ def stores_preview(request: Request, db: Session = Depends(get_db)):
         )
 
     return _png(("stores", len(shops)), draw)
+
+
+def _travel_preview(cars: bool, request: Request) -> Response:
+    """Link preview for /car-hire or /stays: the first few partner photos beside the page name."""
+    result = partners.cars({}) if cars else partners.stays({})
+    origin = public_origin(request)
+    total = result["total"] if result["ok"] else 0
+    photos_wanted = [item.get("photo") for item in result["items"][: og_cards.PHOTO_LIMIT]]
+
+    def draw():
+        if cars:
+            detail = f"{_count(total, 'car')} to hire · Book on gari_me" if total else "Saloons, SUVs, vans and 4x4s · Book on gari_me"
+            title, kicker, path = "Car hire in Kenya", "With gari_me", "/car-hire"
+        else:
+            detail = f"{_count(total, 'place')} to stay · Book on Mahali Stays" if total else "Apartments, studios and villas · Book on Mahali Stays"
+            title, kicker, path = "Short stays in Kenya", "With Mahali Stays", "/stays"
+        return og_cards.render(kicker, title, detail, f"{_short(origin)}{path}", og_cards.fetch_all(photos_wanted, _fetch))
+
+    return _png(("travel", cars, total, tuple(photos_wanted)), draw)
+
+
+@router.get("/og/car-hire.png", response_model=None)
+def car_hire_preview(request: Request):
+    return _travel_preview(True, request)
+
+
+@router.get("/og/stays.png", response_model=None)
+def stays_preview(request: Request):
+    return _travel_preview(False, request)

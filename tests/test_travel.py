@@ -154,3 +154,41 @@ def test_sitemap_and_robots_list_the_travel_pages(env, partner):
     assert "https://volt254.co.ke/stays</loc>" in sitemap
     robots = env.client.get("/seo/robots.txt", headers=SHOP).text
     assert "Allow: /car-hire" in robots and "Allow: /stays" in robots
+
+
+def test_travel_preview_pictures_show_partner_photos(env, partner, monkeypatch):
+    import io
+
+    from PIL import Image
+
+    from routers import seo
+
+    def photo(url):
+        buffer = io.BytesIO()
+        Image.new("RGB", (640, 480), (180, 60, 40) if "garime" in url else (40, 120, 180)).save(buffer, format="JPEG")
+        return buffer.getvalue()
+
+    asked = []
+    monkeypatch.setattr(seo, "_fetch", lambda url: asked.append(url) or photo(url))
+    seo._previews.clear()
+    partner.answers["/car-hire/vehicles"] = cars_answer(CAR, {**CAR, "slug": "vitz"})
+    partner.answers["/properties"] = stays_answer(STAY)
+    for path in ("/seo/og/car-hire.png", "/seo/og/stays.png"):
+        response = env.client.get(path, headers=SHOP)
+        assert response.status_code == 200 and response.headers["content-type"] == "image/png"
+        picture = Image.open(io.BytesIO(response.content))
+        assert picture.size == (1200, 630)
+    assert any("garime.co.ke" in url for url in asked) and any("mahali.co.ke" in url for url in asked)
+    page = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/car-hire"}).text
+    assert 'property="og:image" content="https://volt254.co.ke/og/car-hire.png"' in page
+    assert 'og:image:width" content="1200"' in page
+
+
+def test_travel_preview_pictures_draw_when_partner_is_down(env, partner, monkeypatch):
+    from routers import seo
+
+    monkeypatch.setattr(seo, "_fetch", lambda url: None)
+    seo._previews.clear()
+    for path in ("/seo/og/car-hire.png", "/seo/og/stays.png"):
+        response = env.client.get(path, headers=SHOP)
+        assert response.status_code == 200 and response.headers["content-type"] == "image/png"
