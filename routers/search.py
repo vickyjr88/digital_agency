@@ -43,9 +43,16 @@ def suggest(
             "call_to_order": bool(product.call_to_order) or product.price is None,
             "thumbnail": sign_url(product.thumbnail) if product.thumbnail else None,
         })
+    stores = found["stores"][:3]
+    slugs = dict(
+        db.query(BrandProfile.id, BrandProfile.slug).filter(BrandProfile.id.in_([s.key for s in stores])).all()
+    ) if stores else {}
     return {
         "categories": [{"name": c.key, "count": c.count} for c in found["categories"][:3]],
-        "stores": [{"id": s.key, "brand_name": s.label, "product_count": s.count} for s in found["stores"][:3]],
+        "stores": [
+            {"id": s.key, "slug": slugs.get(s.key) or s.key, "brand_name": s.label, "product_count": s.count}
+            for s in stores
+        ],
         "products": products,
         "total_products": len(found["product_ids"]),
     }

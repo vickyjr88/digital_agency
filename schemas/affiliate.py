@@ -102,6 +102,7 @@ class BrandProfileResponse(BaseModel):
     user_id: str
     brand_id: str
     brand_name: Optional[str] = None   # populated from the related Brand.name
+    slug: Optional[str] = None         # the store's address: /shop/store/<slug>
     whatsapp_number: str
     business_location: str
     business_hours: Optional[str]
@@ -317,6 +318,7 @@ class ProductResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     variants: List[ProductVariantResponse] = []
+    brand_profile_slug: Optional[str] = None  # the store's address: /shop/store/<slug>
 
     class Config:
         from_attributes = True
@@ -342,7 +344,10 @@ class ProductResponse(BaseModel):
             data.thumbnail = sign_url(data.thumbnail)
         if data.images:
             data.images = [sign_url(img) for img in data.images]
-            
+        profile = getattr(obj, "brand_profile", None)
+        if profile is not None:
+            data.brand_profile_slug = profile.slug or profile.id
+
         return data
 
 
@@ -369,6 +374,7 @@ class ProductListItem(BaseModel):
     active_affiliates_count: int
     pending_approvals_count: int = 0
     brand_profile_id: Optional[str] = None
+    brand_profile_slug: Optional[str] = None  # the store's address: /shop/store/<slug>
     brand_name: Optional[str] = None
     brand_whatsapp_number: Optional[str] = None  # For "Inquire on WhatsApp" on unpriced items
     description: Optional[str] = None

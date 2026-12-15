@@ -87,6 +87,9 @@ class BrandProfile(Base):
     id = Column(String(36), primary_key=True, default=generate_uuid)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)   # owner; NOT unique — one profile per brand
     brand_id = Column(String(36), ForeignKey("brands.id", ondelete="CASCADE"), unique=True, nullable=False)  # one profile per brand
+    # The store's address on the shop: /shop/store/<slug>. Set once from the brand name and kept
+    # when the brand is renamed, because shared links must keep working. The id still opens the store.
+    slug = Column(String(120), unique=True, index=True)
 
     # Contact Information (REQUIRED for selling products)
     whatsapp_number = Column(String(20), nullable=False)  # Format: +254XXXXXXXXX
@@ -615,3 +618,9 @@ class DigitalPurchase(Base):
     # Relationships
     product = relationship("Product", backref="digital_purchases")
     order = relationship("Order", backref="digital_purchase")
+
+
+# Every new store gets its address when it is saved, whichever code path creates it.
+from database import store_slugs as _store_slugs  # noqa: E402
+
+_store_slugs.listen(BrandProfile)

@@ -64,7 +64,7 @@ def summary(db: Session = Depends(get_db), user: User = Depends(get_current_user
     creator = db.query(InfluencerProfile.id).filter(InfluencerProfile.user_id == user.id).scalar()
     bought = {(o.order_group or o.id) for o in db.query(Order.order_group, Order.id).filter(_mine(user))}
     shops = [{
-        "id": profiles[b.id].id, "brand_id": b.id, "name": b.name,
+        "id": profiles[b.id].id, "slug": profiles[b.id].slug or profiles[b.id].id, "brand_id": b.id, "name": b.name,
         "products": products.get(profiles[b.id].id, 0),
         "open_orders": len(waiting.get(profiles[b.id].id, ())),
         "whatsapp_number": profiles[b.id].whatsapp_number,
