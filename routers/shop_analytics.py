@@ -13,7 +13,7 @@ from auth.dependencies import get_current_user
 from auth.staff import can, require_area
 from database.config import get_db
 from database.models import User
-from services import shop_analytics
+from services import shop_analytics, travel_analytics
 
 router = APIRouter(tags=["Shop analytics"])
 
@@ -26,6 +26,15 @@ class ShopAction(BaseModel):
     kind: Literal["view", "whatsapp", "cart", "search", "wishlist", "share"]
     product_id: Optional[str] = Field(None, max_length=36)
     brand_profile_id: Optional[str] = Field(None, max_length=36)
+    detail: Optional[str] = Field(None, max_length=200)
+    results: Optional[int] = Field(None, ge=0, le=100000)
+
+
+class TravelAction(BaseModel):
+    section: Literal["car-hire", "stays"]
+    kind: Literal["visit", "open", "browse", "search", "filter"]
+    item: Optional[str] = Field(None, max_length=120)
+    label: Optional[str] = Field(None, max_length=200)
     detail: Optional[str] = Field(None, max_length=200)
     results: Optional[int] = Field(None, ge=0, le=100000)
 
@@ -53,6 +62,22 @@ def record_event(data: ShopAction, request: Request, db: Session = Depends(get_d
     if agent and not ROBOTS.search(agent):
         shop_analytics.record(db, **data.model_dump())
     return Response(status_code=204)
+
+
+@router.post("/api/events/travel", status_code=204)
+def record_travel_event(data: TravelAction, request: Request, db: Session = Depends(get_db)):
+    """Public. One anonymous action on the car hire or short stays page."""
+    _limit(request)
+    agent = request.headers.get("user-agent", "")
+    if agent and not ROBOTS.search(agent):
+        travel_analytics.record(db, **data.model_dump())
+    return Response(status_code=204)
+
+
+@router.get("/api/admin/travel-analytics", dependencies=[Depends(require_area("overview"))])
+def travel_report(days: int = Query(30, ge=7, le=365), db: Session = Depends(get_db)):
+    """Visits, taps through to gari_me and Mahali Stays, filters and searches, by day."""
+    return travel_analytics.report(db, days)
 
 
 @router.get("/api/admin/shop-analytics", dependencies=[Depends(require_area("overview"))])

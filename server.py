@@ -298,7 +298,7 @@ app.include_router(bids_router, prefix="/api/v2")
 app.include_router(brand_profiles_router)  # /api/brand-profiles
 app.include_router(products_router)  # /api/products
 app.include_router(search_router)  # /api/search
-app.include_router(shop_analytics_router)  # /api/events, /api/admin/shop-analytics
+app.include_router(shop_analytics_router)  # /api/events, /api/admin/shop-analytics, travel-analytics
 app.include_router(me_router)
 app.include_router(email_verification_router)
 app.include_router(affiliate_router)  # /api/affiliate

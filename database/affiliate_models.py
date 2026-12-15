@@ -520,6 +520,26 @@ class ShopEvent(Base):
     __table_args__ = (Index("ix_shop_events_day_kind", "day", "kind"),)
 
 
+class TravelEvent(Base):
+    """Something a visitor did on the car hire (gari_me) or short stays (Mahali Stays) pages.
+
+    Only the action is kept, as with shop events: no address, device or person.
+    """
+    __tablename__ = "travel_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    day = Column(Date, nullable=False)  # the day in Nairobi
+    created_at = Column(DateTime, server_default=func.now())
+    section = Column(String(10), nullable=False)  # car-hire or stays
+    kind = Column(String(10), nullable=False)  # visit, open, browse, search, filter
+    item = Column(String(120), nullable=True)  # the car's or place's slug on the partner's site
+    label = Column(String(120), nullable=True)  # its name as shown, for the report
+    detail = Column(String(80), nullable=True)  # what was searched, or the filter as name=value
+    results = Column(Integer, nullable=True)  # how much a search found
+
+    __table_args__ = (Index("ix_travel_events_day_section", "day", "section"),)
+
+
 # ============================================================================
 # AFFILIATE ANALYTICS
 # ============================================================================
