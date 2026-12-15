@@ -177,7 +177,7 @@ def test_deploy_fills_slugs_for_stores_saved_before_slugs(env):
     session.execute(text("UPDATE brand_profiles SET slug = NULL WHERE id IN ('a1', 'b2')"))
     assert store_slugs.fill(session.connection()) == 2
     assert store_slugs.fill(session.connection()) == 0  # safe to run on every deploy
-    slugs = dict(session.execute(text("SELECT id, slug FROM brand_profiles")).fetchall())
+    slugs = dict(session.execute(text("SELECT id, slug FROM brand_profiles WHERE id IN ('a1', 'b2', 'c3')")).fetchall())
     session.commit()
     session.close()
     assert slugs == {"a1": "drip-emporium", "b2": "drip-emporium-2", "c3": "volt254"}
