@@ -1,5 +1,7 @@
 """What an outsider tried on 7 December 2026, and the doors next to it."""
 
+from datetime import datetime
+
 import pytest
 from fastapi import Depends
 from fastapi.testclient import TestClient
@@ -142,6 +144,13 @@ def test_a_full_payment_still_delivers_the_book(app, monkeypatch):
 def test_purchases_are_only_shown_to_their_owner(app):
     for path in ("/api/orders/my-orders", "/api/digital-products/my-purchases"):
         assert app.client.get(path, params={"email": "owner@example.test"}).status_code in (401, 403)
+    app.login("other")
+    for path in ("/api/orders/my-orders", "/api/digital-products/my-purchases"):
+        assert app.client.get(path, params={"email": "OTHER@example.test"}).status_code == 403  # not confirmed yet
+    db = app.db()
+    db.get(User, "other").email_verified_at = datetime.utcnow()
+    db.commit()
+    db.close()
     app.login("other")
     for path in ("/api/orders/my-orders", "/api/digital-products/my-purchases"):
         assert app.client.get(path, params={"email": "owner@example.test"}).status_code == 403

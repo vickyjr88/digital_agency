@@ -36,6 +36,12 @@ PROVIDERS = {
         "config": [],
         "secrets": ["api_key", "api_secret", "access_token", "access_token_secret"],
     },
+    "email": {
+        "label": "Email (sending)",
+        "external_id": None,
+        "config": ["from_email", "from_name"],
+        "secrets": ["brevo_api_key", "resend_api_key"],
+    },
     "tiktok": {
         "label": "TikTok",
         "external_id": "Open ID",

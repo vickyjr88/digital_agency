@@ -60,6 +60,7 @@ from routers.products import router as products_router
 from routers.search import router as search_router
 from routers.shop_analytics import router as shop_analytics_router
 from routers.me import router as me_router
+from routers.email_verification import router as email_verification_router
 from routers.affiliate import router as affiliate_router
 from routers.orders import router as orders_router
 from routers.whatsapp_orders import router as whatsapp_orders_router
@@ -298,6 +299,7 @@ app.include_router(products_router)  # /api/products
 app.include_router(search_router)  # /api/search
 app.include_router(shop_analytics_router)  # /api/events, /api/admin/shop-analytics
 app.include_router(me_router)
+app.include_router(email_verification_router)
 app.include_router(affiliate_router)  # /api/affiliate
 app.include_router(orders_router)  # /api/orders
 app.include_router(whatsapp_orders_router)  # /api/orders/whatsapp
@@ -898,6 +900,9 @@ def update_profile(
         if exists:
             raise HTTPException(status_code=400, detail="Email already taken")
         current_user.email = user_data.email
+        # A new address has to be confirmed again.
+        current_user.email_verified_at = None
+        current_user.email_code_hash = None
             
     if user_data.password:
         current_user.password_hash = get_password_hash(user_data.password)

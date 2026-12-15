@@ -26,6 +26,12 @@ STATEMENTS = [
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarded_at TIMESTAMP",
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_user_id VARCHAR(36)",
     "CREATE INDEX IF NOT EXISTS ix_orders_customer_user_id ON orders (customer_user_id)",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMP",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_hash VARCHAR(64)",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_expires_at TIMESTAMP",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_sent_at TIMESTAMP",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_sends INTEGER",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_tries INTEGER",
 ]
 
 with engine.begin() as connection:

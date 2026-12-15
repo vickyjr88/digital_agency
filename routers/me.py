@@ -14,6 +14,7 @@ from database.affiliate_models import BrandProfile, Order, Product
 from database.config import get_db
 from database.marketplace_models import InfluencerProfile
 from database.models import Brand, User
+from services import mailer
 from services import whatsapp_orders as rules
 
 router = APIRouter(prefix="/api/me", tags=["My account"])
@@ -26,10 +27,10 @@ def _value(status) -> str:
 
 
 def _mine(user: User):
-    """Orders placed while signed in, or with this account's email address."""
+    """Orders placed while signed in, or with this account's confirmed email address."""
     theirs = Order.customer_user_id == user.id
     email = (user.email or "").strip()
-    if not email:
+    if not email or not user.email_verified_at:
         return theirs
     return or_(theirs, func.lower(Order.customer_email) == email.lower())
 
@@ -75,6 +76,7 @@ def summary(db: Session = Depends(get_db), user: User = Depends(get_current_user
                     "has_shop": b.id in profiles} for b in brands],
         "creator": {"id": creator} if creator else None,
         "orders": len(bought),
+        "email": {"address": user.email, "verified": bool(user.email_verified_at), "can_send": mailer.ready(db)},
         "details": {"phone": user.phone, "delivery_area": user.delivery_area, "onboarded": bool(user.onboarded_at)},
     }
 
@@ -102,6 +104,7 @@ def save_details(data: Details, db: Session = Depends(get_db), user: User = Depe
 @router.get("/orders")
 def my_orders(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """What this person bought, newest first. One entry per cart and store."""
+    user = db.get(User, user.id)
     rows = (
         db.query(Order)
         .options(joinedload(Order.product), joinedload(Order.brand_profile).joinedload(BrandProfile.brand))

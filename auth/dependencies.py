@@ -85,8 +85,13 @@ def is_order_staff(user) -> bool:
 
 def require_own_email(user: User, email: str) -> None:
     """Someone else's purchases are not looked up by typing their address."""
-    if not is_order_staff(user) and (email or "").strip().lower() != (user.email or "").lower():
+    if is_order_staff(user):
+        return
+    if (email or "").strip().lower() != (user.email or "").lower():
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only look up your own purchases")
+    # Anyone can register with any address, so having it proves nothing until it is confirmed.
+    if not user.email_verified_at:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Confirm your email address to see these purchases")
 
 
 security_optional = HTTPBearer(auto_error=False)

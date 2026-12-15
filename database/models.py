@@ -73,6 +73,12 @@ class User(Base):
     phone = Column(String(20))  # filled into checkout
     delivery_area = Column(String(200))
     onboarded_at = Column(DateTime)  # finished or skipped the welcome steps
+    email_verified_at = Column(DateTime)  # typed the code sent to this address
+    email_code_hash = Column(String(64))
+    email_code_expires_at = Column(DateTime)
+    email_code_sent_at = Column(DateTime)
+    email_code_sends = Column(Integer)  # in the last day
+    email_code_tries = Column(Integer)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
     

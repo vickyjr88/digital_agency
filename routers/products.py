@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File, Response
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import case, func, or_
+from sqlalchemy import and_, case, func, or_
 from typing import List, Optional
 from decimal import Decimal
 from urllib.parse import unquote
@@ -808,10 +808,14 @@ async def get_digital_file_download_url(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Provide your order_id to download this product."
                 )
+            # Paid while signed in to this account, or under its confirmed email address.
+            theirs = [and_(Order.customer_user_id == current_user.id, Order.payment_reference.isnot(None))]
+            if current_user.email_verified_at:
+                theirs.append(func.lower(Order.customer_email) == (current_user.email or "").lower())
             order = db.query(Order).filter(
                 Order.id == order_id,
                 Order.product_id == product_id,
-                Order.customer_email == current_user.email,
+                or_(*theirs),
             ).first()
             if not order:
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No valid purchase found for this product")

@@ -16,6 +16,7 @@ from auth.staff import require_area
 from database.affiliate_models import Product
 from database.config import get_db
 from database.social_models import SocialPost
+from services import mailer
 from services.secrets_crypto import SecretError
 from services.social.clients import FacebookClient, InstagramClient, ThreadsClient, TikTokClient, XClient
 from services.social.poster import PosterError, connection_ready, notes_for, post_now, post_view, preview, take_down
@@ -96,7 +97,7 @@ def test_connection(provider: str, db: Session = Depends(get_db), user=KEYS):
         row.last_checked_at = datetime.utcnow()
         db.commit()
         return public_provider(row, provider)
-    result = _probe(db, provider, row, secrets)
+    result = _email_probe(db, row, user) if provider == "email" else _probe(db, provider, row, secrets)
     row.last_checked_at = datetime.utcnow()
     row.last_error = "" if result.ok else public_error(result.error, secrets)[:500]
     if provider == "threads" and result.ok and result.data.get("id") and not row.external_id:
@@ -265,6 +266,18 @@ def status_swap(post_id: str, db: Session = Depends(get_db), _user=CATALOGUE):
     except LookupError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     return view(db, post)
+
+
+def _email_probe(db, row, user):
+    """The only real test of sending is to send, so this mails the person asking."""
+    from services.social.clients import Result
+    if not row.enabled:
+        return Result(ok=False, error="Tick “Use this connection” and save first.")
+    try:
+        mailer.send(db, user.email, "Volt254 test email", "Sending from Volt254 works.")
+    except mailer.MailError as exc:
+        return Result(ok=False, error=str(exc))
+    return Result(ok=True)
 
 
 def _probe(db, provider: str, row, secrets: dict):

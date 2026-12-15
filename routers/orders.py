@@ -399,7 +399,8 @@ async def place_order(
 async def initialize_order_payment(
     order_data: OrderCreate,
     request: Request,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    buyer: Optional[User] = Depends(get_optional_current_user),
 ):
     """
     Initialize Paystack payment for a product purchase.
@@ -455,6 +456,7 @@ async def initialize_order_payment(
         "customer_phone": order_data.customer_phone,
         "customer_notes": order_data.customer_notes,
         "affiliate_code": order_data.affiliate_code,
+        "customer_user_id": buyer.id if buyer else None,
         "is_digital": product.is_digital,
         "type": "product_purchase",
         "custom_fields": [
@@ -671,6 +673,7 @@ async def verify_order_payment(
             attributed_influencer_id=attributed_influencer_id,
             affiliate_code=metadata.get("affiliate_code"),
             affiliate_link_id=affiliate_link_id,
+            customer_user_id=metadata.get("customer_user_id"),
             customer_name=metadata.get("customer_name"),
             customer_email=data.get("customer", {}).get("email"),
             customer_phone=metadata.get("customer_phone"),
