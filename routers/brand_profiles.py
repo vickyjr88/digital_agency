@@ -8,6 +8,7 @@ from typing import List
 
 from database.models import User, Brand
 from database.affiliate_models import BrandProfile
+from database import store_slugs
 from schemas.affiliate import (
     BrandProfileCreate,
     BrandProfileUpdate,

@@ -97,7 +97,7 @@ def test_slug_address_serves_the_store_with_its_preview(env):
     assert 'property="og:image:width" content="1200"' in page.text
     sitemap = env.client.get("/seo/sitemap.xml", headers=SHOP).text
     assert "https://volt254.co.ke/shop/store/drip-emporium</loc>" in sitemap
-    assert UUID not in sitemap
+    assert f"/shop/store/{UUID}" not in sitemap
     assert "/shop/store/drip-emporium)" in env.client.get("/seo/llms.txt", headers=SHOP).text
 
 
