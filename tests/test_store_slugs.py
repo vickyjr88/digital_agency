@@ -148,3 +148,18 @@ def test_category_and_store_list_pages_name_their_previews(env):
     assert 'property="og:image" content="https://volt254.co.ke/og/stores.png"' in stores
     product = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/shop/p/priced"}).text
     assert 'property="og:image" content="https://volt254.co.ke/og/product/priced.png?v=' in product
+
+
+def test_every_visit_to_an_old_id_address_is_redirected(env):
+    add_store(env, UUID, "Drip Emporium")
+    response = env.client.get(
+        "/seo/store-redirect", headers={**SHOP, "x-original-uri": f"/shop/store/{UUID}?cat=Sneakers&ref=A1&x=1"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 301
+    assert response.headers["location"] == "https://volt254.co.ke/shop/store/drip-emporium?ref=A1&cat=Sneakers"
+    unknown = env.client.get(
+        "/seo/store-redirect", headers={**SHOP, "x-original-uri": "/shop/store/9f2c1a9e-5b7d-4c11-9a2e-0d8f6b4e7a10"},
+        follow_redirects=False,
+    )
+    assert unknown.status_code == 430

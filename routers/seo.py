@@ -535,6 +535,23 @@ def llms_full(request: Request, db: Session = Depends(get_db)):
     return Response(llms_text(public_origin(request), db, full=True), media_type="text/plain")
 
 
+@router.get("/store-redirect", response_model=None)
+def store_redirect(request: Request, db: Session = Depends(get_db)):
+    """nginx sends every visit to an old id address here. 301 to the slug address, or 430 to let the app open it."""
+    path, query = request_target(request)
+    match = re.fullmatch(r"/shop/store/([^/]+)", path)
+    profile = find_store(db, match.group(1)) if match else None
+    if not profile or not profile.slug or match.group(1) == profile.slug:
+        return Response(status_code=430)
+    target = f"{public_origin(request)}{store_path(profile)}"
+    kept = {key: query[key] for key in ("ref", "cat", "q") if query.get(key)}
+    if kept.get("ref") and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", kept["ref"]):
+        kept.pop("ref")
+    if kept:
+        target += "?" + "&".join(f"{key}={quote(value, safe='')}" for key, value in kept.items())
+    return RedirectResponse(target, status_code=301, headers={"Cache-Control": "public, max-age=86400"})
+
+
 @router.get("/html", response_model=None)
 def html_page(request: Request, db: Session = Depends(get_db)):
     origin = public_origin(request)
