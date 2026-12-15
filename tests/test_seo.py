@@ -67,6 +67,9 @@ def test_unpriced_product_does_not_invent_an_offer(env):
     page = env.client.get("/seo/html", headers={**SHOP, "x-original-uri": "/shop/p/unpriced"}).text
     assert "price on request" in page
     assert '"@type": "Offer"' not in page and '"@type":"Offer"' not in page
+    # No offer and no reviews means no Product markup at all: Google rejects a Product with none of the three.
+    assert '"@type": "Product"' not in page and '"@type":"Product"' not in page
+    assert "BreadcrumbList" in page
 
 
 def test_shop_html_includes_the_faq(env):

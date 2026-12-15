@@ -290,18 +290,20 @@ def product_graph(origin: str, product) -> dict:
         (product.category, f"{origin}/shop?cat={quote(product.category)}"),
         (product.name, url),
     ]
+    breadcrumbs = {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": index, "name": name, "item": link}
+            for index, (name, link) in enumerate(crumbs, start=1)
+        ],
+    }
+    # Google treats a Product with no offers, review or aggregateRating as a critical error
+    # (Search Console, volt254.co.ke, 14 Dec 2026). The shop has no product reviews, so a
+    # price-on-request product has nothing that makes Product markup valid: it gets the
+    # breadcrumb only. Its price stays off the markup rather than being made up.
     return {
         "@context": "https://schema.org",
-        "@graph": [
-            node,
-            {
-                "@type": "BreadcrumbList",
-                "itemListElement": [
-                    {"@type": "ListItem", "position": index, "name": name, "item": link}
-                    for index, (name, link) in enumerate(crumbs, start=1)
-                ],
-            },
-        ],
+        "@graph": [node, breadcrumbs] if "offers" in node else [breadcrumbs],
     }
 
 
