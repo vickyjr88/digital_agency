@@ -261,15 +261,20 @@ def cars(raw_filters: dict, page=1) -> dict:
 def destinations() -> list[dict]:
     """The towns with places to stay, the most listed first."""
     def build(data):
-        rows = []
+        # Mahali can list one town twice (two spellings of its slug); show it once.
+        towns = {}
         for row in data.get("data") or []:
             name = _text(row.get("name"), 40) if isinstance(row, dict) else ""
             count = _int(row.get("count")) if isinstance(row, dict) else None
             if name and count:
                 cheapest = row.get("from") if isinstance(row.get("from"), dict) else {}
                 amount = _int(cheapest.get("amount"))
-                rows.append({"name": name, "count": count, "from": _kes(amount) if amount else None})
-        return rows
+                town = towns.setdefault(name.lower(), {"name": name, "count": 0, "amount": None})
+                town["count"] += count
+                if amount and (town["amount"] is None or amount < town["amount"]):
+                    town["amount"] = amount
+        rows = sorted(towns.values(), key=lambda town: -town["count"])
+        return [{"name": town["name"], "count": town["count"], "from": _kes(town["amount"]) if town["amount"] else None} for town in rows]
 
     return _cached(("destinations",), f"{MAHALI_API}/destinations", {}, build) or []
 

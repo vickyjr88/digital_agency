@@ -192,3 +192,15 @@ def test_travel_preview_pictures_draw_when_partner_is_down(env, partner, monkeyp
     for path in ("/seo/og/car-hire.png", "/seo/og/stays.png"):
         response = env.client.get(path, headers=SHOP)
         assert response.status_code == 200 and response.headers["content-type"] == "image/png"
+
+
+def test_a_town_listed_twice_shows_once(env, partner):
+    partner.answers["/properties"] = stays_answer(STAY)
+    partner.answers["/destinations"] = {"data": [
+        {"name": "Mombasa", "slug": "mombasa", "count": 78, "from": {"amount": 3000}},
+        {"name": "Nyali", "slug": "nyali", "count": 2, "from": {"amount": 20000}},
+        {"name": "Nyali", "slug": "nyali-", "count": 1, "from": {"amount": 15000}},
+    ]}
+    towns = env.client.get("/api/travel/stays").json()["options"]["destinations"]
+    assert [(town["name"], town["count"]) for town in towns] == [("Mombasa", 78), ("Nyali", 3)]
+    assert towns[1]["from"] == "KES 15,000"
