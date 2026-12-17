@@ -16,7 +16,7 @@ from database.social_models import IntegrationAudit, ShopIntegration, SocialPost
 # New tables, made here once so the two server processes do not race to create them at startup.
 TABLES = [model.__table__ for model in (
     ShopIntegration, SocialSetting, SocialPost, IntegrationAudit, affiliate_models.ShopEvent,
-    affiliate_models.TravelEvent,
+    affiliate_models.TravelEvent, affiliate_models.WishlistItem,
 )]
 
 STATEMENTS = [

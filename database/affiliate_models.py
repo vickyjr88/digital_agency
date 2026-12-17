@@ -520,6 +520,22 @@ class ShopEvent(Base):
     __table_args__ = (Index("ix_shop_events_day_kind", "day", "kind"),)
 
 
+class WishlistItem(Base):
+    """A product a signed-in shopper saved. Shoppers who are not signed in keep theirs in the browser."""
+    __tablename__ = "wishlist_items"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    product_id = Column(String(36), ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    affiliate_code = Column(String(50), nullable=True)  # the creator whose link it was saved from
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "product_id", name="uq_wishlist_items_user_product"),
+        Index("ix_wishlist_items_user_created", "user_id", "created_at"),
+    )
+
+
 class TravelEvent(Base):
     """Something a visitor did on the car hire (gari_me) or short stays (Mahali Stays) pages.
 
