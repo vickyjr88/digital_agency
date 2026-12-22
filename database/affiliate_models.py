@@ -520,6 +520,19 @@ class ShopEvent(Base):
     __table_args__ = (Index("ix_shop_events_day_kind", "day", "kind"),)
 
 
+class SavedProduct(Base):
+    """A product a signed-in shopper saved, so their saved list follows them between phones and the website."""
+    __tablename__ = "saved_products"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    product_id = Column(String(36), ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("user_id", "product_id", name="uq_saved_products_user_product"),
+                      Index("ix_saved_products_user", "user_id"))
+
+
 class TravelEvent(Base):
     """Something a visitor did on the car hire (gari_me) or short stays (Mahali Stays) pages.
 

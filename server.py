@@ -60,6 +60,7 @@ from routers.products import router as products_router
 from routers.search import router as search_router
 from routers.shop_analytics import router as shop_analytics_router
 from routers.me import router as me_router
+from routers.saved import router as saved_router
 from routers.email_verification import router as email_verification_router
 from routers.affiliate import router as affiliate_router
 from routers.orders import router as orders_router
@@ -300,6 +301,7 @@ app.include_router(products_router)  # /api/products
 app.include_router(search_router)  # /api/search
 app.include_router(shop_analytics_router)  # /api/events, /api/admin/shop-analytics, travel-analytics
 app.include_router(me_router)
+app.include_router(saved_router)               # /api/me/saved
 app.include_router(email_verification_router)
 app.include_router(affiliate_router)  # /api/affiliate
 app.include_router(orders_router)  # /api/orders

@@ -3,17 +3,19 @@
 from datetime import timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from auth.dependencies import get_current_user
 from core.minio_service import sign_url
-from database.affiliate_models import BrandProfile, Order, Product
+from auth.utils import verify_password
+from database.affiliate_models import BrandProfile, Order, Product, SavedProduct
 from database.config import get_db
-from database.marketplace_models import InfluencerProfile
-from database.models import Brand, User
+from database.marketplace_models import Campaign, InfluencerProfile, Notification, Wallet
+from database.models import Brand, Transaction, Usage, User, UserRole
 from services import mailer
 from services import whatsapp_orders as rules
 
@@ -169,3 +171,56 @@ def claim_orders(data: Claims, db: Session = Depends(get_db), user: User = Depen
                 claimed += 1
     db.commit()
     return {"claimed": claimed}
+
+
+class Closing(BaseModel):
+    password: str = Field(..., max_length=200)
+
+
+def _closes_by_itself(db: Session, user: User) -> bool:
+    """Shopper accounts close here. Accounts that run a shop, a creator profile or money go through the team."""
+    if _value(user.role) not in ("", UserRole.USER.value):
+        return False
+    if db.query(Brand.id).filter(Brand.user_id == user.id).first():
+        return False
+    if db.query(BrandProfile.id).filter(BrandProfile.user_id == user.id).first():
+        return False
+    if db.query(InfluencerProfile.id).filter(InfluencerProfile.user_id == user.id).first():
+        return False
+    if db.query(Campaign.id).filter(Campaign.brand_id == user.id).first():
+        return False
+    wallet = db.query(Wallet).filter(Wallet.user_id == user.id).first()
+    if wallet and ((wallet.balance or 0) or (wallet.hold_balance or 0)):
+        return False
+    if db.query(Transaction.id).filter(Transaction.user_id == user.id, Transaction.status == "success").first():
+        return False
+    return True
+
+
+@router.delete("")
+def close_account(data: Closing, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Deletes this account, its saved products and its details, and takes its name and contact
+    details off its orders. The items, prices, store and date of each order stay for the store's records."""
+    user = db.get(User, user.id)
+    if not verify_password(data.password, user.password_hash):
+        raise HTTPException(status_code=403, detail="That password isn't right.")
+    if not _closes_by_itself(db, user):
+        raise HTTPException(status_code=409, detail=(
+            "This account runs a shop, a creator profile or payments, so the Volt254 team closes it for you. "
+            "Email info@vitaldigitalmedia.net from this account's email address."))
+    for order in db.query(Order).filter(_mine(user)).all():
+        order.customer_user_id = None
+        order.customer_name = "Deleted account"
+        order.customer_email = ""
+        order.customer_phone = ""
+        order.customer_notes = None
+    for model in (SavedProduct, Notification, Usage, Wallet):
+        db.query(model).filter(model.user_id == user.id).delete(synchronize_session=False)
+    try:
+        db.query(User).filter(User.id == user.id).delete(synchronize_session=False)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=(
+            "We couldn't close this account here. Email info@vitaldigitalmedia.net and the Volt254 team will close it."))
+    return {"status": "deleted"}
