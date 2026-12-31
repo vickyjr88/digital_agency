@@ -14,7 +14,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
@@ -58,11 +58,12 @@ def _find(db: Session, email: str):
 
 
 class Forgot(BaseModel):
-    email: EmailStr
+    # Plain text, matched to the saved address: a stricter email check could refuse an address that has an account.
+    email: str = Field(..., min_length=3, max_length=255)
 
 
 class Reset(BaseModel):
-    email: EmailStr
+    email: str = Field(..., min_length=3, max_length=255)
     code: str = Field(..., max_length=20)
     password: str = Field(..., max_length=200)
 
