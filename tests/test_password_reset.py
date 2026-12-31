@@ -81,7 +81,7 @@ def test_a_wrong_code_counts_and_five_wrong_tries_end_it(env, outbox):
     for _ in range(5):
         assert reset(env, wrong).status_code == 400
     assert reset(env, code).status_code == 400  # even the right one, now
-    assert not verify_password("new-password-1", user(env).password_hash)
+    assert user(env).password_hash == "x"  # the seeded password, unchanged
 
 
 def test_a_code_runs_out_after_30_minutes(env, outbox):
