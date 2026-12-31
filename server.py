@@ -62,6 +62,7 @@ from routers.shop_analytics import router as shop_analytics_router
 from routers.me import router as me_router
 from routers.saved import router as saved_router
 from routers.email_verification import router as email_verification_router
+from routers.password_reset import router as password_reset_router
 from routers.affiliate import router as affiliate_router
 from routers.orders import router as orders_router
 from routers.whatsapp_orders import router as whatsapp_orders_router
@@ -303,6 +304,7 @@ app.include_router(shop_analytics_router)  # /api/events, /api/admin/shop-analyt
 app.include_router(me_router)
 app.include_router(saved_router)               # /api/me/saved
 app.include_router(email_verification_router)
+app.include_router(password_reset_router)       # /api/auth/password/forgot, /reset
 app.include_router(affiliate_router)  # /api/affiliate
 app.include_router(orders_router)  # /api/orders
 app.include_router(whatsapp_orders_router)  # /api/orders/whatsapp

@@ -79,6 +79,11 @@ class User(Base):
     email_code_sent_at = Column(DateTime)
     email_code_sends = Column(Integer)  # in the last day
     email_code_tries = Column(Integer)
+    password_reset_hash = Column(String(64))  # forgotten password: the emailed code, hashed
+    password_reset_expires_at = Column(DateTime)
+    password_reset_sent_at = Column(DateTime)
+    password_reset_sends = Column(Integer)  # in the last day
+    password_reset_tries = Column(Integer)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
     
