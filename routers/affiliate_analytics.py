@@ -179,11 +179,10 @@ async def get_brand_dashboard(
     current_user: User = Depends(get_current_user)
 ):
     """Get brand's affiliate program performance dashboard."""
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
+    # Every shop the seller owns, not only the first one.
+    shop_ids = [row[0] for row in db.query(BrandProfile.id).filter(BrandProfile.user_id == current_user.id).all()]
 
-    if not brand_profile:
+    if not shop_ids:
         return BrandDashboardStats(
             total_products=0,
             active_products=0,
@@ -206,24 +205,24 @@ async def get_brand_dashboard(
 
     # Products stats
     total_products = db.query(func.count(Product.id)).filter(
-        Product.brand_profile_id == brand_profile.id
+        Product.brand_profile_id.in_(shop_ids)
     ).scalar() or 0
 
     active_products = db.query(func.count(Product.id)).filter(
-        Product.brand_profile_id == brand_profile.id,
+        Product.brand_profile_id.in_(shop_ids),
         Product.status == "active"
     ).scalar() or 0
 
     # Affiliates
     total_affiliates = db.query(func.count(func.distinct(AffiliateLink.influencer_id))).filter(
         AffiliateLink.product_id.in_(
-            db.query(Product.id).filter(Product.brand_profile_id == brand_profile.id)
+            db.query(Product.id).filter(Product.brand_profile_id.in_(shop_ids))
         )
     ).scalar() or 0
 
     # Active affiliates (made at least one sale)
     active_affiliates = db.query(func.count(func.distinct(Order.attributed_influencer_id))).filter(
-        Order.brand_profile_id == brand_profile.id,
+        Order.brand_profile_id.in_(shop_ids),
         Order.attributed_influencer_id.isnot(None),
         Order.created_at >= start_date
     ).scalar() or 0
@@ -231,14 +230,14 @@ async def get_brand_dashboard(
     # Clicks
     total_clicks = db.query(func.count(AffiliateClick.id)).filter(
         AffiliateClick.product_id.in_(
-            db.query(Product.id).filter(Product.brand_profile_id == brand_profile.id)
+            db.query(Product.id).filter(Product.brand_profile_id.in_(shop_ids))
         ),
         AffiliateClick.clicked_at >= start_date
     ).scalar() or 0
 
     # Orders
     orders_query = db.query(Order).filter(
-        Order.brand_profile_id == brand_profile.id,
+        Order.brand_profile_id.in_(shop_ids),
         Order.created_at >= start_date
     )
 
@@ -247,7 +246,7 @@ async def get_brand_dashboard(
 
     # Sales
     total_sales = db.query(func.sum(Order.total_amount)).filter(
-        Order.brand_profile_id == brand_profile.id,
+        Order.brand_profile_id.in_(shop_ids),
         Order.status == "fulfilled",
         Order.created_at >= start_date
     ).scalar() or Decimal("0.00")
@@ -255,7 +254,7 @@ async def get_brand_dashboard(
     # Commissions paid
     total_commissions_paid = db.query(func.sum(AffiliateCommission.net_commission)).filter(
         AffiliateCommission.product_id.in_(
-            db.query(Product.id).filter(Product.brand_profile_id == brand_profile.id)
+            db.query(Product.id).filter(Product.brand_profile_id.in_(shop_ids))
         ),
         AffiliateCommission.status == "paid"
     ).scalar() or Decimal("0.00")
@@ -263,7 +262,7 @@ async def get_brand_dashboard(
     # Platform fees
     total_platform_fees = db.query(func.sum(AffiliateCommission.platform_fee)).filter(
         AffiliateCommission.product_id.in_(
-            db.query(Product.id).filter(Product.brand_profile_id == brand_profile.id)
+            db.query(Product.id).filter(Product.brand_profile_id.in_(shop_ids))
         ),
         AffiliateCommission.status == "paid"
     ).scalar() or Decimal("0.00")
@@ -287,7 +286,7 @@ async def get_brand_dashboard(
         func.count(AffiliateClick.id).label('conversions')
     ).filter(
         AffiliateClick.product_id.in_(
-            db.query(Product.id).filter(Product.brand_profile_id == brand_profile.id)
+            db.query(Product.id).filter(Product.brand_profile_id.in_(shop_ids))
         ),
         AffiliateClick.converted == True,
         AffiliateClick.clicked_at >= start_date
@@ -323,11 +322,10 @@ async def get_brand_top_affiliates(
     current_user: User = Depends(get_current_user)
 ):
     """Get brand's top performing affiliates."""
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
+    # Every shop the seller owns, not only the first one.
+    shop_ids = [row[0] for row in db.query(BrandProfile.id).filter(BrandProfile.user_id == current_user.id).all()]
 
-    if not brand_profile:
+    if not shop_ids:
         return []
 
     # Subquery for clicks per influencer
@@ -339,7 +337,7 @@ async def get_brand_top_affiliates(
     ).join(
         Product, AffiliateLink.product_id == Product.id
     ).filter(
-        Product.brand_profile_id == brand_profile.id
+        Product.brand_profile_id.in_(shop_ids)
     ).group_by(
         AffiliateLink.influencer_id
     ).subquery()
@@ -361,7 +359,7 @@ async def get_brand_top_affiliates(
     ).outerjoin(
         clicks_sub, Order.attributed_influencer_id == clicks_sub.c.influencer_id
     ).filter(
-        Order.brand_profile_id == brand_profile.id,
+        Order.brand_profile_id.in_(shop_ids),
         Order.attributed_influencer_id.isnot(None),
         Order.status == "fulfilled"
     ).group_by(
@@ -396,11 +394,10 @@ async def get_brand_top_products(
     current_user: User = Depends(get_current_user)
 ):
     """Get brand's top performing products."""
-    brand_profile = db.query(BrandProfile).filter(
-        BrandProfile.user_id == current_user.id
-    ).first()
+    # Every shop the seller owns, not only the first one.
+    shop_ids = [row[0] for row in db.query(BrandProfile.id).filter(BrandProfile.user_id == current_user.id).all()]
 
-    if not brand_profile:
+    if not shop_ids:
         return []
 
     results = db.query(
@@ -417,7 +414,7 @@ async def get_brand_top_products(
     ).outerjoin(
         AffiliateCommission, Order.id == AffiliateCommission.order_id
     ).filter(
-        Product.brand_profile_id == brand_profile.id
+        Product.brand_profile_id.in_(shop_ids)
     ).group_by(
         Product.id, Product.name
     ).order_by(

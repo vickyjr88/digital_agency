@@ -238,12 +238,10 @@ async def review_affiliate_application(
     is_admin = can(current_user, "marketplace")
 
     if not is_admin:
-        # Get brand profile
-        brand_profile = db.query(BrandProfile).filter(
-            BrandProfile.user_id == current_user.id
-        ).first()
+        # Every shop the seller owns, not only the first one.
+        shop_ids = {row[0] for row in db.query(BrandProfile.id).filter(BrandProfile.user_id == current_user.id).all()}
 
-        if not brand_profile:
+        if not shop_ids:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Not authorized. Brand profile required."
@@ -268,7 +266,7 @@ async def review_affiliate_application(
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
 
-    if not is_admin and product.brand_profile_id != brand_profile.id:
+    if not is_admin and product.brand_profile_id not in shop_ids:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to review this application"
@@ -609,16 +607,12 @@ async def get_pending_approvals(
             AffiliateApproval.status == "pending"
         ).order_by(AffiliateApproval.applied_at.desc()).all()
     else:
-        brand_profile = db.query(BrandProfile).filter(
-            BrandProfile.user_id == current_user.id
-        ).first()
+        # Every shop the seller owns, not only the first one.
+        shop_ids = db.query(BrandProfile.id).filter(BrandProfile.user_id == current_user.id)
 
-        if not brand_profile:
-            return []
-
-        # Get all product IDs for this brand
+        # Get all product IDs for this seller's shops
         product_ids = db.query(Product.id).filter(
-            Product.brand_profile_id == brand_profile.id
+            Product.brand_profile_id.in_(shop_ids)
         ).all()
         product_ids = [p[0] for p in product_ids]
 
