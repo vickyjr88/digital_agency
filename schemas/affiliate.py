@@ -1,11 +1,39 @@
 # Pydantic Schemas for Affiliate Commerce API
 
 from pydantic import BaseModel, Field, EmailStr, field_validator, model_validator, validator
+import re
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum
 from core.minio_service import sign_url
+
+
+def parse_dimensions(value):
+    """Turn "30 x 20 x 10" (length x width x height in cm) into the stored form.
+
+    The add-product page has always offered a single text box for dimensions,
+    so a seller's typed value arrives as text; the column keeps numbers.
+    Blank means none. Anything that is not up to three numbers is refused with
+    a message the page can show.
+    """
+    if value is None or isinstance(value, dict):
+        return value
+    if not isinstance(value, str):
+        raise ValueError("Dimensions should look like 30 x 20 x 10 (cm)")
+    text = value.strip()
+    if not text:
+        return None
+    parts = [p for p in re.split(r"\s*(?:x|X|×|\*|,)\s*|\s+", text) if p]
+    if not 1 <= len(parts) <= 3:
+        raise ValueError("Dimensions should look like 30 x 20 x 10 (cm)")
+    try:
+        numbers = [float(p.lower().replace("cm", "")) for p in parts]
+    except ValueError:
+        raise ValueError("Dimensions should look like 30 x 20 x 10 (cm)")
+    if any(n <= 0 for n in numbers):
+        raise ValueError("Dimensions must be greater than 0")
+    return dict(zip(("length", "width", "height"), numbers))
 
 
 # ============================================================================
@@ -228,6 +256,17 @@ class ProductCreate(BaseModel):
     # SEO
     tags: Optional[List[str]] = None
 
+    @field_validator('platform_fee_rate', mode='before')
+    @classmethod
+    def default_platform_fee_rate(cls, v):
+        # The page sends no percentage when the fee is a fixed amount.
+        return Decimal("10.00") if v is None or v == "" else v
+
+    @field_validator('dimensions', mode='before')
+    @classmethod
+    def dimensions_from_text(cls, v):
+        return parse_dimensions(v)
+
     @validator('commission_rate')
     def validate_commission_rate(cls, v, values):
         if values.get('commission_type') == CommissionType.PERCENTAGE and not v:
@@ -270,6 +309,11 @@ class ProductUpdate(BaseModel):
     approval_criteria: Optional[Dict[str, Any]] = None
     tags: Optional[List[str]] = None
     status: Optional[ProductStatus] = None
+
+    @field_validator('dimensions', mode='before')
+    @classmethod
+    def dimensions_from_text(cls, v):
+        return parse_dimensions(v)
 
 
 class ProductResponse(BaseModel):
