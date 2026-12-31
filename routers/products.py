@@ -311,29 +311,20 @@ async def list_my_products(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Get all products belonging to current brand (or all for admins) with stats."""
-    # Check if user is admin
-    role_val = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
+    """All products in the current seller's shops, newest first (every product for admins), with stats."""
     is_admin = can(current_user, "catalogue")
 
     if is_admin:
         query = db.query(Product)
     else:
-        brand_profile = db.query(BrandProfile).filter(
-            BrandProfile.user_id == current_user.id
-        ).first()
-
-        if not brand_profile:
-            return []
-
-        query = db.query(Product).filter(
-            Product.brand_profile_id == brand_profile.id
-        )
+        # Every shop the seller has, not only the first: a seller with two shops sees both shops' products.
+        mine = db.query(BrandProfile.id).filter(BrandProfile.user_id == current_user.id)
+        query = db.query(Product).filter(Product.brand_profile_id.in_(mine))
 
     if status:
         query = query.filter(Product.status == status)
 
-    products = query.all()
+    products = query.order_by(Product.created_at.desc()).all()
 
     # Build response with stats
     result = []
