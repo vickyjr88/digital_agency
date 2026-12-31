@@ -35,6 +35,11 @@ STATEMENTS = [
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_sends INTEGER",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_code_tries INTEGER",
     "ALTER TABLE brand_profiles ADD COLUMN IF NOT EXISTS slug VARCHAR(120)",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_hash VARCHAR(64)",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_expires_at TIMESTAMP",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_sent_at TIMESTAMP",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_sends INTEGER",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_tries INTEGER",
 ]
 
 with engine.begin() as connection:
