@@ -42,6 +42,12 @@ PROVIDERS = {
         "config": ["from_email", "from_name"],
         "secrets": ["brevo_api_key", "resend_api_key"],
     },
+    "push": {
+        "label": "Push notifications (Firebase)",
+        "external_id": None,
+        "config": ["project_id"],  # filled from the key file, shown so the owner can tell which project
+        "secrets": ["service_account_json"],
+    },
     "tiktok": {
         "label": "TikTok",
         "external_id": "Open ID",
@@ -114,6 +120,8 @@ def configured(db, provider: str) -> bool:
         return all(secrets.get(key) for key in PROVIDERS["x"]["secrets"])
     if provider == "tiktok":
         return all(secrets.get(key) for key in ("client_key", "client_secret", "access_token", "refresh_token"))
+    if provider == "push":
+        return bool(secrets.get("service_account_json"))
     return False
 
 
@@ -191,6 +199,17 @@ def apply_update(db, provider: str, body: dict, actor_id: str) -> ShopIntegratio
     for key in clear:
         current.pop(key, None)
         changed.append(key)
+    if provider == "push" and str(incoming_secrets.get("service_account_json") or "").strip():
+        from services.push import PushError, parse_service_account
+        try:
+            account = parse_service_account(incoming_secrets["service_account_json"])
+        except PushError as exc:
+            raise ValueError(str(exc)) from exc
+        config["project_id"] = account["project_id"]
+        row.config = dict(config)
+    if provider == "push" and "service_account_json" in clear:
+        config["project_id"] = ""
+        row.config = dict(config)
     wrote_secret = False
     for key, value in incoming_secrets.items():
         if not isinstance(value, str) or not value.strip() or key in clear:

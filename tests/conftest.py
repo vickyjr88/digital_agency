@@ -18,9 +18,10 @@ import database.affiliate_models as am  # noqa: E402
 import database.config as cfg  # noqa: E402
 import database.marketplace_models as mm  # noqa: E402
 import database.social_models  # noqa: E402, F401  (registers the social tables)
+import database.push_models  # noqa: E402, F401  (registers the push tables)
 from auth.dependencies import get_current_user  # noqa: E402
 from database.models import Base, Brand, User  # noqa: E402
-from routers import affiliate, affiliate_analytics, brand_profiles, email_verification, feeds, password_reset, me, orders, products, saved, search, seo, shop_analytics, social_admin, travel, whatsapp_orders  # noqa: E402
+from routers import affiliate, affiliate_analytics, brand_profiles, email_verification, feeds, password_reset, me, orders, products, push, saved, search, seo, shop_analytics, social_admin, travel, whatsapp_orders  # noqa: E402
 
 engine = create_engine(f"sqlite:///{DB}", connect_args={"check_same_thread": False})
 Session = sessionmaker(bind=engine)
@@ -62,7 +63,7 @@ def env():
         metadata.drop_all(engine)
     seed()
     app = FastAPI()
-    for module in (me, saved, email_verification, password_reset, shop_analytics, search, products, affiliate, affiliate_analytics, brand_profiles, whatsapp_orders, orders, seo, social_admin, feeds, travel):
+    for module in (me, saved, email_verification, password_reset, shop_analytics, search, products, affiliate, affiliate_analytics, brand_profiles, whatsapp_orders, orders, seo, social_admin, feeds, travel, push):
         app.include_router(module.router)
 
     def get_db():
@@ -76,6 +77,7 @@ def env():
     whatsapp_orders._recent.clear()
     password_reset._recent.clear()
     shop_analytics._recent.clear()
+    push._recent.clear()
 
     class Env:
         client = TestClient(app)

@@ -309,4 +309,16 @@ def _probe(db, provider: str, row, secrets: dict):
         return TikTokClient(
             secrets.get("client_key") or "", secrets.get("client_secret") or "", secrets["access_token"], secrets.get("refresh_token") or "",
         ).user_info()
+    if provider == "push":
+        from services.push import PushError, client
+        if not row.enabled or not secrets.get("service_account_json"):
+            return Result(ok=False, error="Paste the Firebase key, tick “Use this connection” and save first.")
+        fcm = client(db)
+        if fcm is None:
+            return Result(ok=False, error="The saved key can't be read. Paste it again.")
+        try:
+            fcm.access_token()
+        except PushError as exc:
+            return Result(ok=False, error=str(exc))
+        return Result(ok=True)
     return Result(ok=False, error="Unknown connection.")

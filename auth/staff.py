@@ -22,6 +22,7 @@ AREAS = {
     "orders.manage": RUNNING_THE_PLATFORM,      # move them along, resend downloads
     "marketplace": RUNNING_THE_PLATFORM,        # creators, campaigns, bids, content, disputes, packages
     "delivery": RUNNING_THE_PLATFORM,           # Tumanasi riders and deliveries
+    "push": RUNNING_THE_PLATFORM,               # write, test and send push notifications to app users
     "money": frozenset({OWNER, FINANCE}),       # wallets, withdrawals, payments, subscriptions
     "keys": frozenset({OWNER}),                 # access keys for other applications
     "team": frozenset({OWNER}),                 # who is staff

@@ -9,6 +9,7 @@ from sqlalchemy import text  # noqa: E402
 
 from database import affiliate_models  # noqa: E402, F401  (social_posts points at products)
 from database import store_slugs  # noqa: E402
+from database import push_models  # noqa: E402
 from database.config import engine  # noqa: E402
 from database.models import Base  # noqa: E402
 from database.social_models import IntegrationAudit, ShopIntegration, SocialPost, SocialSetting  # noqa: E402
@@ -16,7 +17,7 @@ from database.social_models import IntegrationAudit, ShopIntegration, SocialPost
 # New tables, made here once so the two server processes do not race to create them at startup.
 TABLES = [model.__table__ for model in (
     ShopIntegration, SocialSetting, SocialPost, IntegrationAudit, affiliate_models.ShopEvent,
-    affiliate_models.TravelEvent, affiliate_models.SavedProduct,
+    affiliate_models.TravelEvent, affiliate_models.SavedProduct, push_models.PushDevice, push_models.PushCampaign,
 )]
 
 STATEMENTS = [
